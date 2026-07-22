@@ -13,16 +13,30 @@ identity model, and the edge cases this was built around.
 ## Setup (should take under 10 minutes)
 
 ### 0. Prerequisites
+- Docker Desktop (https://www.docker.com/products/docker-desktop/) — this gets you Postgres with zero manual setup, no local install or config needed
 - Python 3.11+
 - Node 18+
-- PostgreSQL running locally (or reachable via `DATABASE_URL`)
 
-### 1. Database
+### 1. Database (via Docker)
+
+Open Docker Desktop once and leave it running in the background (you don't
+type into it - it's just the engine). Then, from a normal terminal, in the
+root of this repo:
 
 ```bash
-createdb agencydesk
-createdb agencydesk_test   # only needed to run the test suite
+docker compose up -d
 ```
+
+That's it. This starts Postgres on `localhost:5432` (user `postgres`,
+password `postgres`) and automatically creates both `agencydesk` and
+`agencydesk_test` databases the first time it runs - nothing else to
+configure. `docker compose down` stops it; `docker compose down -v` wipes
+the data and starts fresh next time.
+
+If you already have Postgres running locally and would rather use that
+instead of Docker, just `createdb agencydesk` and `createdb agencydesk_test`
+and skip this step - everything below points at
+`postgresql://postgres:postgres@localhost/agencydesk` either way.
 
 ### 2. Backend
 
@@ -80,6 +94,22 @@ DATABASE_URL=postgresql://postgres:postgres@localhost/agencydesk_test pytest tes
 - `test_invites.py` — resending an invite reuses the row instead of duplicating it; accepting the same invite twice is rejected the second time; accepting a second agency's invite reuses an existing identity
 - `test_member_removal.py` — unassigning/removing a team member auto-clears their task assignments with an audit trail, and a removed member loses access
 
+## Troubleshooting
+
+- **"Cannot connect to the Docker daemon"** when running `docker compose up`
+  → Docker Desktop isn't running yet. Open the app, wait for it to say
+  "running" (whale icon steady, not animating), then retry.
+- **"connection refused" from `alembic`/`python seed.py`/`uvicorn`** → the
+  database container isn't ready yet. Run `docker compose ps` and confirm
+  `db` shows `healthy`; if you just ran `docker compose up -d`, give it a
+  few seconds.
+- **Port 5432 already in use** → something else on your machine (maybe a
+  prior Postgres install) is already using that port. Change `"5432:5432"`
+  to e.g. `"5433:5432"` in `docker-compose.yml`, and add `?port=5433` /
+  update `DATABASE_URL` to match (`postgresql://postgres:postgres@localhost:5433/agencydesk`).
+- **Want to start the database over from scratch** → `docker compose down -v`
+  deletes all data; `docker compose up -d` recreates both databases fresh.
+
 ## What's implemented vs. out of scope
 
 Built: project & task boards, client portal with visibility rules, time
@@ -100,6 +130,8 @@ access control, not infra plumbing.
 ## Repo layout
 
 ```
+docker-compose.yml # Postgres only - backend/frontend still run natively
+docker/init-db.sql # auto-creates the agencydesk_test database on first boot
 backend/
   app/
     models.py       # schema — see composite FK isolation strategy, documented inline
