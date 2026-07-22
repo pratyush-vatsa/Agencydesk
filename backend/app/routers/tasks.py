@@ -1,0 +1,77 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from .. import models, schemas
+from ..database import get_db
+from ..deps import get_session, require_agency_staff, SessionContext, assignable_project_ids
+from ..access import get_task_or_404
+from .projects import _get_project_or_404
+
+router = APIRouter(tags=["tasks"])
+
+
+@router.get("/projects/{project_id}/tasks", response_model=list[schemas.TaskOut])
+def list_tasks(project_id: str, session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
+    project = _get_project_or_404(db, session, project_id)
+
+    if session.role == "client_user":
+        if project.client_id != session.client_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    elif session.role == "agency_member":
+        if project.id not in assignable_project_ids(db, session):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Not assigned to this project")
+
+    q = db.query(models.Task).filter(models.Task.project_id == project.id,
+                                      models.Task.agency_id == session.agency_id)
+    if session.role == "client_user":
+        # This is the guard that matters most: this same filter must be
+        # applied on every list/search/filter path, not just here. See
+        # tests/test_visibility.py::test_search_does_not_leak_internal_tasks
+        q = q.filter(models.Task.visibility == models.Visibility.client_visible)
+    return q.all()
+
+
+@router.post("/projects/{project_id}/tasks", response_model=schemas.TaskOut)
+def create_task(project_id: str, body: schemas.TaskCreate,
+                 session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+    project = _get_project_or_404(db, session, project_id)
+    if session.role == "agency_member" and project.id not in assignable_project_ids(db, session):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not assigned to this project")
+
+    task = models.Task(
+        agency_id=session.agency_id, project_id=project.id, title=body.title,
+        description=body.description, priority=models.TaskPriority(body.priority),
+        due_date=body.due_date, visibility=models.Visibility(body.visibility),
+        assignee_user_id=body.assignee_user_id,
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+@router.get("/tasks/{task_id}", response_model=schemas.TaskOut)
+def get_task(task_id: str, session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
+    return get_task_or_404(db, session, task_id)
+
+
+@router.patch("/tasks/{task_id}", response_model=schemas.TaskOut)
+def update_task(task_id: str, body: schemas.TaskUpdate,
+                 session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+    """
+    Clients are blocked from this endpoint entirely via require_agency_staff:
+    "clients ... cannot create tasks or change status" is enforced by role,
+    not by hoping the UI never renders the button.
+    """
+    task = get_task_or_404(db, session, task_id)
+    data = body.model_dump(exclude_unset=True)
+    for field in ("status", "priority", "visibility"):
+        if field in data and data[field] is not None:
+            data[field] = getattr(models, {
+                "status": "TaskStatus", "priority": "TaskPriority", "visibility": "Visibility"
+            }[field])(data[field])
+    for k, v in data.items():
+        setattr(task, k, v)
+    db.commit()
+    db.refresh(task)
+    return task

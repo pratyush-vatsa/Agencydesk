@@ -1,0 +1,315 @@
+:root {
+  --paper: #F5F6F4;
+  --paper-raised: #FFFFFF;
+  --ink: #161A19;
+  --ink-soft: #4B5563;
+  --line: #E2E4E1;
+  --teal: #1F6F6B;
+  --teal-dark: #17524F;
+  --teal-wash: #E7F1F0;
+  --gold: #B98B2A;
+  --gold-wash: #FBF1DE;
+  --danger: #B23B3B;
+  --danger-wash: #FBEAEA;
+  --slate: #6B7280;
+  --slate-wash: #ECEDEB;
+  --radius: 8px;
+  --font-display: "Space Grotesk", "Segoe UI", sans-serif;
+  --font-body: "Inter", "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+button {
+  font-family: var(--font-body);
+  cursor: pointer;
+}
+
+a { color: inherit; }
+
+input, select, textarea {
+  font-family: var(--font-body);
+  font-size: 14px;
+}
+
+/* --- layout --- */
+
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  background: var(--ink);
+  color: #E9EBE8;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.sidebar .wordmark {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar .wordmark .dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--teal);
+  display: inline-block;
+}
+
+.sidebar nav { display: flex; flex-direction: column; gap: 2px; }
+
+.sidebar nav a, .sidebar nav .navlink {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: #C7CBC6;
+  text-decoration: none;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.sidebar nav a.active, .sidebar nav .navlink.active {
+  background: rgba(255,255,255,0.08);
+  color: #fff;
+}
+
+.sidebar .ctx-card {
+  margin-top: auto;
+  background: rgba(255,255,255,0.06);
+  border-radius: var(--radius);
+  padding: 12px;
+  font-size: 12.5px;
+}
+
+.sidebar .ctx-card .role-badge {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--teal);
+  color: #fff;
+}
+
+.sidebar button.switch {
+  margin-top: 8px;
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.25);
+  color: #E9EBE8;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  width: 100%;
+}
+
+.main {
+  flex: 1;
+  padding: 32px 40px;
+  max-width: 1100px;
+}
+
+/* --- visibility rail: the signature element ---
+   Every task/comment/file card carries a colored left rail: teal means
+   client-visible, slate means internal-only. The access-control model is
+   made physically visible in the UI, not just enforced behind the scenes. */
+
+.rail {
+  border-left: 4px solid var(--slate);
+  padding-left: 12px;
+}
+.rail.client_visible { border-left-color: var(--teal); }
+
+.vis-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.vis-tag.internal { background: var(--slate-wash); color: var(--ink-soft); }
+.vis-tag.client_visible { background: var(--teal-wash); color: var(--teal-dark); }
+
+/* --- generic components --- */
+
+.card {
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+.btn {
+  border: none;
+  border-radius: 6px;
+  padding: 8px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  background: var(--teal);
+  color: #fff;
+}
+.btn:hover { background: var(--teal-dark); }
+.btn.secondary { background: var(--slate-wash); color: var(--ink); }
+.btn.danger { background: var(--danger); color: #fff; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.field label { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+.field input, .field select, .field textarea {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: #fff;
+}
+
+.pill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--slate-wash);
+  color: var(--ink-soft);
+}
+.pill.status-todo { background: var(--slate-wash); color: var(--ink-soft); }
+.pill.status-in_progress { background: var(--gold-wash); color: var(--gold); }
+.pill.status-in_review { background: #E9E4F5; color: #6B4FA0; }
+.pill.status-done { background: var(--teal-wash); color: var(--teal-dark); }
+
+.pill.approval-pending { background: var(--gold-wash); color: var(--gold); }
+.pill.approval-approved { background: var(--teal-wash); color: var(--teal-dark); }
+.pill.approval-needs_changes { background: var(--danger-wash); color: var(--danger); }
+
+.top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.board-col h4 { font-size: 12.5px; color: var(--ink-soft); text-transform: uppercase; margin-bottom: 10px; }
+
+.task-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+.task-card:hover { border-color: var(--teal); }
+.task-card .title { font-weight: 600; font-size: 13.5px; margin-bottom: 6px; }
+.task-card .meta { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--ink-soft); }
+
+.stat-row { display: flex; gap: 16px; margin-bottom: 24px; }
+.stat {
+  background: #fff; border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 18px; min-width: 120px;
+}
+.stat .num { font-family: var(--font-display); font-size: 26px; font-weight: 700; }
+.stat .label { font-size: 11.5px; color: var(--ink-soft); text-transform: uppercase; }
+
+.login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ink);
+}
+
+.login-card {
+  background: var(--paper-raised);
+  border-radius: 12px;
+  padding: 36px;
+  width: 360px;
+}
+
+.context-option {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.context-option:hover { border-color: var(--teal); }
+
+.error-banner {
+  background: var(--danger-wash);
+  color: var(--danger);
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
+.comment {
+  padding: 10px 0 10px 12px;
+  border-left: 4px solid var(--slate);
+  margin-bottom: 10px;
+}
+.comment.client_visible { border-left-color: var(--teal); }
+.comment .author { font-weight: 600; font-size: 12.5px; }
+.comment .body { font-size: 13.5px; margin-top: 3px; }
+.comment.system { color: var(--ink-soft); font-style: italic; }
+
+.file-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 0 8px 12px; border-left: 4px solid var(--slate);
+  margin-bottom: 6px;
+}
+.file-row.client_visible { border-left-color: var(--teal); }
+
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(22,26,25,0.5);
+  display: flex; align-items: flex-start; justify-content: center;
+  padding: 40px 20px; overflow-y: auto;
+}
+.modal {
+  background: #fff; border-radius: 12px; padding: 28px; width: 640px; max-width: 100%;
+}
+.muted { color: var(--ink-soft); font-size: 13px; }
+.section-title { font-size: 12.5px; font-weight: 700; text-transform: uppercase; color: var(--ink-soft); margin: 20px 0 10px; }

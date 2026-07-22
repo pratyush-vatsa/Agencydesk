@@ -1,0 +1,136 @@
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from .. import models, schemas
+from ..database import get_db
+from ..auth import new_invite_token, hash_password, create_login_token
+from ..deps import require_agency_admin, SessionContext
+
+router = APIRouter(prefix="/invites", tags=["invites"])
+
+
+@router.post("", response_model=schemas.InviteOut)
+def create_or_resend_invite(
+    body: schemas.InviteCreate,
+    session: SessionContext = Depends(require_agency_admin),
+    db: Session = Depends(get_db),
+):
+    if body.role not in ("agency_admin", "agency_member", "client_user"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid role")
+    if body.role == "client_user" and not body.client_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "client_id required for client_user invites")
+
+    # "Resending an invite shouldn't duplicate it": look for an existing
+    # PENDING invite for this exact (agency, email, role, client) slot first.
+    # The partial unique index on invites backs this up at the DB level too -
+    # if two admins click "invite" at the same instant, one INSERT wins and
+    # the other hits IntegrityError, which we catch below and turn into a
+    # clean "reused existing invite" response instead of a 500.
+    existing = (
+        db.query(models.Invite)
+        .filter(
+            models.Invite.agency_id == session.agency_id,
+            models.Invite.email == body.email,
+            models.Invite.role == body.role,
+            models.Invite.client_id == body.client_id,
+            models.Invite.status == models.InviteStatus.pending,
+        )
+        .first()
+    )
+    if existing:
+        existing.token = new_invite_token()  # refresh token on resend
+        db.commit()
+        db.refresh(existing)
+        return existing
+
+    invite = models.Invite(
+        agency_id=session.agency_id,
+        email=body.email,
+        role=body.role,
+        client_id=body.client_id,
+        token=new_invite_token(),
+        invited_by_user_id=session.user_id,
+    )
+    db.add(invite)
+    try:
+        db.commit()
+    except IntegrityError:
+        # Lost a race to another concurrent invite request for the same slot.
+        db.rollback()
+        existing = (
+            db.query(models.Invite)
+            .filter(
+                models.Invite.agency_id == session.agency_id,
+                models.Invite.email == body.email,
+                models.Invite.role == body.role,
+                models.Invite.client_id == body.client_id,
+                models.Invite.status == models.InviteStatus.pending,
+            )
+            .first()
+        )
+        return existing
+    db.refresh(invite)
+    return invite
+
+
+@router.post("/accept")
+def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_db)):
+    invite = db.query(models.Invite).filter(models.Invite.token == body.token).first()
+    if not invite:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invalid invite token")
+
+    # Atomic, race-safe accept: flip pending -> accepted with a conditional
+    # UPDATE. Only the request that actually performs this transition (rows
+    # matched == 1) gets to create the user/membership. A second, concurrent
+    # "accept" for the same token (double click, retried request) will match
+    # zero rows here and be told the invite was already used - it will never
+    # create a second account.
+    updated = (
+        db.query(models.Invite)
+        .filter(models.Invite.id == invite.id, models.Invite.status == models.InviteStatus.pending)
+        .update({"status": models.InviteStatus.accepted})
+    )
+    db.commit()
+    if updated == 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Invite already used or revoked")
+
+    # Identity is global by email: reuse the existing User row if this email
+    # already has an account (e.g. accepting a second agency's invite),
+    # otherwise create one.
+    user = db.query(models.User).filter(models.User.email == invite.email).first()
+    if not user:
+        user = models.User(email=invite.email, name=body.name,
+                            hashed_password=hash_password(body.password))
+        db.add(user)
+        db.flush()
+
+    if invite.role == models.InviteRole.client_user:
+        exists = (
+            db.query(models.ClientMembership)
+            .filter(models.ClientMembership.user_id == user.id,
+                    models.ClientMembership.client_id == invite.client_id)
+            .first()
+        )
+        if not exists:
+            db.add(models.ClientMembership(
+                user_id=user.id, client_id=invite.client_id, agency_id=invite.agency_id,
+            ))
+    else:
+        exists = (
+            db.query(models.AgencyMembership)
+            .filter(models.AgencyMembership.user_id == user.id,
+                    models.AgencyMembership.agency_id == invite.agency_id)
+            .first()
+        )
+        if not exists:
+            db.add(models.AgencyMembership(
+                user_id=user.id, agency_id=invite.agency_id,
+                role=models.AgencyRole(invite.role.value),
+            ))
+
+    invite.accepted_at = datetime.now(timezone.utc)
+    db.commit()
+
+    return {"login_token": create_login_token(user.id), "email": user.email}

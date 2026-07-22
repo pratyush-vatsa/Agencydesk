@@ -1,0 +1,190 @@
+import { useEffect, useState } from "react";
+import { useAuth } from "../AuthContext";
+import { api } from "../api";
+
+const STATUSES = ["todo", "in_progress", "in_review", "done"];
+
+export default function TaskModal({ taskId, onClose }) {
+  const { session } = useAuth();
+  const [task, setTask] = useState(null);
+  const [comments, setComments] = useState([]);
+  const [files, setFiles] = useState([]);
+  const [timeEntries, setTimeEntries] = useState([]);
+  const [error, setError] = useState("");
+
+  const [newComment, setNewComment] = useState("");
+  const [commentVisibility, setCommentVisibility] = useState("client_visible");
+  const [newFileName, setNewFileName] = useState("");
+  const [fileVisibility, setFileVisibility] = useState("internal");
+  const [timeMinutes, setTimeMinutes] = useState("");
+  const [timeNote, setTimeNote] = useState("");
+
+  const canWriteFully = session.role !== "client_user";
+
+  async function load() {
+    try {
+      const [t, c, f] = await Promise.all([
+        api.getTask(session.access_token, taskId),
+        api.listComments(session.access_token, taskId),
+        api.listFiles(session.access_token, taskId),
+      ]);
+      setTask(t);
+      setComments(c);
+      setFiles(f);
+      if (canWriteFully) {
+        setTimeEntries(await api.listTimeEntries(session.access_token, taskId));
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  useEffect(() => { load(); }, [taskId]);
+
+  async function changeStatus(status) {
+    try {
+      await api.updateTask(session.access_token, taskId, { status });
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function submitComment(e) {
+    e.preventDefault();
+    try {
+      await api.createComment(session.access_token, taskId, {
+        body: newComment,
+        visibility: canWriteFully ? commentVisibility : "client_visible",
+      });
+      setNewComment("");
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function submitFile(e) {
+    e.preventDefault();
+    try {
+      await api.uploadFile(session.access_token, taskId, {
+        filename: newFileName,
+        storage_path: `/files/${newFileName}`,
+        visibility: fileVisibility,
+      });
+      setNewFileName("");
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function setApproval(fileId, status) {
+    try {
+      await api.setFileApproval(session.access_token, fileId, status);
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function submitTime(e) {
+    e.preventDefault();
+    try {
+      await api.logTime(session.access_token, taskId, { duration_minutes: Number(timeMinutes), note: timeNote });
+      setTimeMinutes(""); setTimeNote("");
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        {!task && <p className="muted">Loading...</p>}
+        {error && <div className="error-banner">{error}</div>}
+
+        {task && (
+          <>
+            <div className="top-row" style={{ marginBottom: 8 }}>
+              <h2>{task.title}</h2>
+              <button className="btn secondary" onClick={onClose}>Close</button>
+            </div>
+            <span className={`vis-tag ${task.visibility}`}>{task.visibility === "client_visible" ? "Client-visible" : "Internal"}</span>
+
+            <div className="section-title">Status</div>
+            {canWriteFully ? (
+              <div style={{ display: "flex", gap: 8 }}>
+                {STATUSES.map((s) => (
+                  <button key={s} className={`btn ${task.status === s ? "" : "secondary"}`} onClick={() => changeStatus(s)}>
+                    {s.replace("_", " ")}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className={`pill status-${task.status}`}>{task.status.replace("_", " ")}</span>
+            )}
+
+            <div className="section-title">Files</div>
+            {files.map((f) => (
+              <div key={f.id} className={`file-row ${f.visibility}`}>
+                <div>
+                  <div>{f.filename}</div>
+                  <span className={`vis-tag ${f.visibility}`}>{f.visibility === "client_visible" ? "Client" : "Internal"}</span>
+                  {f.approval_status && <span className={`pill approval-${f.approval_status}`} style={{ marginLeft: 6 }}>{f.approval_status.replace("_", " ")}</span>}
+                </div>
+                {session.role === "client_user" && f.visibility === "client_visible" && (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button className="btn" onClick={() => setApproval(f.id, "approved")}>Approve</button>
+                    <button className="btn secondary" onClick={() => setApproval(f.id, "needs_changes")}>Needs changes</button>
+                  </div>
+                )}
+              </div>
+            ))}
+            {files.length === 0 && <p className="muted">No files yet.</p>}
+            {canWriteFully && (
+              <form onSubmit={submitFile} style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <input placeholder="filename.png" value={newFileName} onChange={(e) => setNewFileName(e.target.value)} required style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
+                <select value={fileVisibility} onChange={(e) => setFileVisibility(e.target.value)}>
+                  <option value="internal">Internal</option>
+                  <option value="client_visible">Client-visible</option>
+                </select>
+                <button className="btn">Attach</button>
+              </form>
+            )}
+
+            {canWriteFully && (
+              <>
+                <div className="section-title">Time logged</div>
+                {timeEntries.map((t) => (
+                  <div key={t.id} className="muted" style={{ fontSize: 13, marginBottom: 4 }}>
+                    {(t.duration_minutes / 60).toFixed(1)}h — {t.note || "no note"} ({t.date})
+                  </div>
+                ))}
+                <form onSubmit={submitTime} style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                  <input type="number" min="1" placeholder="minutes" required value={timeMinutes} onChange={(e) => setTimeMinutes(e.target.value)} style={{ width: 90, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
+                  <input placeholder="note (optional)" value={timeNote} onChange={(e) => setTimeNote(e.target.value)} style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
+                  <button className="btn">Log time</button>
+                </form>
+              </>
+            )}
+
+            <div className="section-title">Comments</div>
+            {comments.map((c) => (
+              <div key={c.id} className={`comment ${c.visibility} ${c.is_system ? "system" : ""}`}>
+                <div className="author">{c.is_system ? "System" : "Comment"} · <span className={`vis-tag ${c.visibility}`}>{c.visibility === "client_visible" ? "Client" : "Internal"}</span></div>
+                <div className="body">{c.body}</div>
+              </div>
+            ))}
+            {comments.length === 0 && <p className="muted">No comments yet.</p>}
+
+            <form onSubmit={submitComment} style={{ marginTop: 10 }}>
+              <textarea rows={2} required placeholder="Write a comment..." value={newComment} onChange={(e) => setNewComment(e.target.value)}
+                style={{ width: "100%", border: "1px solid var(--line)", borderRadius: 6, padding: 8, marginBottom: 8 }} />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                {canWriteFully ? (
+                  <select value={commentVisibility} onChange={(e) => setCommentVisibility(e.target.value)}>
+                    <option value="client_visible">Client-visible</option>
+                    <option value="internal">Internal only</option>
+                  </select>
+                ) : <span className="muted">Visible to the agency team</span>}
+                <button className="btn">Post comment</button>
+              </div>
+            </form>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
