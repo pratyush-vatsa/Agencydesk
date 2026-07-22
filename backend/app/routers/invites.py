@@ -7,11 +7,20 @@ from .. import models, schemas
 from ..database import get_db
 from ..auth import new_invite_token, hash_password, create_login_token
 from ..deps import require_agency_admin, SessionContext
+from ..email_service import send_invite_email, is_email_configured
 
 router = APIRouter(prefix="/invites", tags=["invites"])
 
 
-@router.post("", response_model=schemas.InviteOut)
+def _invite_created_response(invite: models.Invite, sent: bool) -> "schemas.InviteCreatedOut":
+    return schemas.InviteCreatedOut(
+        id=invite.id, email=invite.email, role=invite.role.value, status=invite.status.value,
+        client_id=invite.client_id, token=invite.token,
+        email_sent=sent, email_configured=is_email_configured(),
+    )
+
+
+@router.post("", response_model=schemas.InviteCreatedOut)
 def create_or_resend_invite(
     body: schemas.InviteCreate,
     session: SessionContext = Depends(require_agency_admin),
@@ -21,6 +30,8 @@ def create_or_resend_invite(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid role")
     if body.role == "client_user" and not body.client_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "client_id required for client_user invites")
+
+    agency = db.query(models.Agency).get(session.agency_id)
 
     # "Resending an invite shouldn't duplicate it": look for an existing
     # PENDING invite for this exact (agency, email, role, client) slot first.
@@ -43,7 +54,9 @@ def create_or_resend_invite(
         existing.token = new_invite_token()  # refresh token on resend
         db.commit()
         db.refresh(existing)
-        return existing
+        sent = send_invite_email(to_email=existing.email, agency_name=agency.name,
+                                  role=existing.role.value, token=existing.token)
+        return _invite_created_response(existing, sent)
 
     invite = models.Invite(
         agency_id=session.agency_id,
@@ -70,9 +83,11 @@ def create_or_resend_invite(
             )
             .first()
         )
-        return existing
+        return _invite_created_response(existing, False)
     db.refresh(invite)
-    return invite
+    sent = send_invite_email(to_email=invite.email, agency_name=agency.name,
+                              role=invite.role.value, token=invite.token)
+    return _invite_created_response(invite, sent)
 
 
 @router.post("/accept")

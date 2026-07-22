@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Download, Paperclip, Clock, Send, X } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 
@@ -112,7 +113,7 @@ export default function TaskModal({ taskId, members = [], onClose }) {
           <>
             <div className="top-row" style={{ marginBottom: 8 }}>
               <h2>{task.title}</h2>
-              <button className="btn secondary" onClick={onClose}>Close</button>
+              <button className="btn secondary" onClick={onClose}><X size={14} /> Close</button>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <span className={`vis-tag ${task.visibility}`}>{task.visibility === "client_visible" ? "Client-visible" : "Internal"}</span>
@@ -168,8 +169,10 @@ export default function TaskModal({ taskId, members = [], onClose }) {
             {files.map((f) => (
               <div key={f.id} className={`file-row ${f.visibility}`}>
                 <div>
-                  <div style={{ cursor: "pointer", textDecoration: "underline" }} onClick={() => download(f)}>{f.filename}</div>
-                  <span className={`vis-tag ${f.visibility}`}>{f.visibility === "client_visible" ? "Client" : "Internal"}</span>
+                  <div style={{ cursor: "pointer", textDecoration: "underline", display: "flex", alignItems: "center", gap: 6 }} onClick={() => download(f)}>
+                    <Download size={13} /> {f.filename}
+                  </div>
+                  <span className={`vis-tag ${f.visibility}`} style={{ marginTop: 4, display: "inline-flex" }}>{f.visibility === "client_visible" ? "Client" : "Internal"}</span>
                   {f.approval_status && <span className={`pill approval-${f.approval_status}`} style={{ marginLeft: 6 }}>{f.approval_status.replace("_", " ")}</span>}
                 </div>
                 {session.role === "client_user" && f.visibility === "client_visible" && (
@@ -188,7 +191,7 @@ export default function TaskModal({ taskId, members = [], onClose }) {
                   <option value="internal">Internal</option>
                   <option value="client_visible">Client-visible</option>
                 </select>
-                <button className="btn" disabled={uploading}>{uploading ? "Uploading..." : "Upload"}</button>
+                <button className="btn" disabled={uploading}><Paperclip size={13} /> {uploading ? "Uploading..." : "Upload"}</button>
               </form>
             )}
 
@@ -203,7 +206,7 @@ export default function TaskModal({ taskId, members = [], onClose }) {
                 <form onSubmit={submitTime} style={{ display: "flex", gap: 8, marginTop: 8 }}>
                   <input type="number" min="1" placeholder="minutes" required value={timeMinutes} onChange={(e) => setTimeMinutes(e.target.value)} style={{ width: 90, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
                   <input placeholder="note (optional)" value={timeNote} onChange={(e) => setTimeNote(e.target.value)} style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
-                  <button className="btn">Log time</button>
+                  <button className="btn"><Clock size={13} /> Log time</button>
                 </form>
               </>
             )}
@@ -227,7 +230,7 @@ export default function TaskModal({ taskId, members = [], onClose }) {
                     <option value="internal">Internal only</option>
                   </select>
                 ) : <span className="muted">Visible to the agency team</span>}
-                <button className="btn">Post comment</button>
+                <button className="btn"><Send size={13} /> Post comment</button>
               </div>
             </form>
           </>

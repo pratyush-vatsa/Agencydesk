@@ -9,12 +9,7 @@ from ..deps import get_login_user_id
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/login", response_model=schemas.LoginResponse)
-def login(body: schemas.LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == body.email).first()
-    if not user or not verify_password(body.password, user.hashed_password):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
-
+def _build_contexts(db: Session, user: models.User) -> list[schemas.ContextOut]:
     contexts = []
     for m in user.agency_memberships:
         if m.status != models.MembershipStatus.active:
@@ -31,8 +26,30 @@ def login(body: schemas.LoginRequest, db: Session = Depends(get_db)):
             kind="client", agency_id=m.agency_id, agency_name=db.query(models.Agency).get(m.agency_id).name,
             role="client_user", client_id=m.client_id, client_name=client.name,
         ))
+    return contexts
 
-    return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=contexts)
+
+@router.post("/login", response_model=schemas.LoginResponse)
+def login(body: schemas.LoginRequest, db: Session = Depends(get_db)):
+    user = db.query(models.User).filter(models.User.email == body.email).first()
+    if not user or not verify_password(body.password, user.hashed_password):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
+
+    return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=_build_contexts(db, user))
+
+
+@router.get("/contexts", response_model=schemas.LoginResponse)
+def get_contexts(user_id: str = Depends(get_login_user_id), db: Session = Depends(get_db)):
+    """
+    Lets a caller who already holds a valid login token (e.g. right after
+    accepting an invite) re-fetch the context list without re-entering a
+    password - used to drop someone straight into the app post-acceptance
+    instead of bouncing them back to a login screen.
+    """
+    user = db.query(models.User).get(user_id)
+    if not user:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=_build_contexts(db, user))
 
 
 @router.post("/select-context", response_model=schemas.SessionResponse)

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Building2, Send, RefreshCw } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -38,8 +39,14 @@ export default function ClientsAndInvites() {
     try {
       const body = { email: inviteEmail, role: inviteRole };
       if (inviteRole === "client_user") body.client_id = inviteClientId;
-      await api.createInvite(session.access_token, body);
-      setNotice(`Invite ready for ${inviteEmail}.`);
+      const invite = await api.createInvite(session.access_token, body);
+      setNotice(
+        invite.email_sent
+          ? `Invite emailed to ${inviteEmail}. They'll get a link to set their password.`
+          : invite.email_configured
+            ? `Couldn't send the email to ${inviteEmail} - copy the link below instead.`
+            : `Email sending isn't configured yet (see README) - copy the link below and send it to ${inviteEmail} yourself for now.`
+      );
       setInviteEmail("");
       load();
     } catch (err) { setError(err.message); }
@@ -51,10 +58,14 @@ export default function ClientsAndInvites() {
       // Same call as creating a fresh invite - the backend recognizes the
       // existing pending slot (agency + email + role + client) and just
       // refreshes its token instead of creating a duplicate row.
-      await api.createInvite(session.access_token, {
+      const res = await api.createInvite(session.access_token, {
         email: invite.email, role: invite.role, client_id: invite.client_id,
       });
-      setNotice(`Invite resent to ${invite.email} (same invite, refreshed - not a duplicate).`);
+      setNotice(
+        res.email_sent
+          ? `Invite re-emailed to ${invite.email} (same invite, refreshed - not a duplicate).`
+          : `Invite refreshed (same invite, not a duplicate) - copy the updated link below.`
+      );
       load();
     } catch (err) { setError(err.message); }
   }
@@ -62,23 +73,28 @@ export default function ClientsAndInvites() {
   const pending = invites.filter((i) => i.status === "pending");
 
   return (
-    <Shell>
-      <h1>Clients & invites</h1>
+    <Shell accent="amber">
+      <div className="top-row">
+        <div>
+          <h1>Clients & invites</h1>
+          <p className="muted" style={{ marginTop: 6 }}>{session.agency_name}</p>
+        </div>
+      </div>
       {error && <div className="error-banner">{error}</div>}
-      {notice && <div className="card" style={{ marginBottom: 16, borderColor: "var(--teal)" }}>{notice}</div>}
+      {notice && <div className="card" style={{ marginBottom: 20, borderColor: "var(--accent)" }}>{notice}</div>}
 
-      <div className="section-title">Clients</div>
-      <div className="card" style={{ marginBottom: 20 }}>
-        {clients.map((c) => <div key={c.id} style={{ padding: "6px 0" }}>{c.name}</div>)}
+      <div className="section-title" style={{ marginTop: 0 }}><Building2 size={13} style={{ verticalAlign: -2 }} /> Clients</div>
+      <div className="card" style={{ marginBottom: 24 }}>
+        {clients.map((c) => <div key={c.id} style={{ padding: "8px 0" }}>{c.name}</div>)}
         {clients.length === 0 && <p className="muted">No clients yet.</p>}
-        <form onSubmit={createClient} style={{ display: "flex", gap: 8, marginTop: 10 }}>
-          <input placeholder="New client company name" required value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
+        <form onSubmit={createClient} style={{ display: "flex", gap: 10, marginTop: 12 }}>
+          <input placeholder="New client company name" required value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1, border: "1.5px solid var(--line)", borderRadius: 8, padding: "9px 12px" }} />
           <button className="btn">Add client</button>
         </form>
       </div>
 
-      <div className="section-title">Invite someone</div>
-      <form className="card" onSubmit={sendInvite} style={{ marginBottom: 20 }}>
+      <div className="section-title"><Send size={13} style={{ verticalAlign: -2 }} /> Invite someone</div>
+      <form className="card" onSubmit={sendInvite} style={{ marginBottom: 24, maxWidth: 480 }}>
         <div className="field">
           <label>Email</label>
           <input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
@@ -105,25 +121,26 @@ export default function ClientsAndInvites() {
 
       <div className="section-title">Pending invites</div>
       {pending.length === 0 && <p className="muted">Nothing pending.</p>}
-      <div style={{ display: "grid", gap: 8 }}>
+      <div style={{ display: "grid", gap: 10 }}>
         {pending.map((inv) => (
-          <div key={inv.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div key={inv.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
             <div>
               <div style={{ fontWeight: 600 }}>{inv.email}</div>
               <div className="muted">{inv.role.replace("_", " ")}</div>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <code style={{ fontSize: 11, background: "var(--slate-wash)", padding: "3px 6px", borderRadius: 4 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <code style={{ fontSize: 11, background: "var(--slate-wash)", padding: "5px 8px", borderRadius: 6 }}>
                 /accept-invite?token={inv.token}
               </code>
-              <button className="btn secondary" onClick={() => resend(inv)}>Resend</button>
+              <button className="btn secondary" onClick={() => resend(inv)}><RefreshCw size={13} /> Resend</button>
             </div>
           </div>
         ))}
       </div>
       <p className="muted" style={{ marginTop: 10 }}>
-        There's no real email sending here (this is a take-home, not a mail server) - copy the
-        link above and open it yourself to simulate the invited person accepting.
+        When SMTP is configured (see the backend README), invites are emailed automatically.
+        Otherwise, copy the link above and send it yourself, or open it in your own browser to
+        simulate the invited person accepting.
       </p>
     </Shell>
   );

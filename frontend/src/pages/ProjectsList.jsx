@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Plus, FolderKanban } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -41,21 +42,26 @@ export default function ProjectsList() {
   }
 
   return (
-    <Shell>
+    <Shell accent="teal">
       <div className="top-row">
-        <h1>Projects</h1>
+        <div>
+          <h1>Projects</h1>
+          <p className="muted" style={{ marginTop: 6 }}>
+            {session.role === "client_user" ? `Shared with ${session.client_name}` : session.agency_name}
+          </p>
+        </div>
         {session.role !== "client_user" && (
-          <button className="btn" onClick={() => setShowNew((s) => !s)}>+ New project</button>
+          <button className="btn" onClick={() => setShowNew((s) => !s)}><Plus size={15} /> New project</button>
         )}
       </div>
 
       {error && <div className="error-banner">{error}</div>}
 
       {showNew && (
-        <form className="card" style={{ marginBottom: 20 }} onSubmit={createProject}>
+        <form className="card" style={{ marginBottom: 24, maxWidth: 420 }} onSubmit={createProject}>
           <div className="field">
             <label>Project name</label>
-            <input required value={name} onChange={(e) => setName(e.target.value)} />
+            <input required value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </div>
           <div className="field">
             <label>Client</label>
@@ -77,11 +83,14 @@ export default function ProjectsList() {
         </p>
       )}
 
-      <div style={{ display: "grid", gap: 12 }}>
+      <div className="project-grid">
         {projects?.map((p) => (
-          <div key={p.id} className="card" style={{ cursor: "pointer" }} onClick={() => navigate(`/projects/${p.id}`)}>
-            <div style={{ fontWeight: 600 }}>{p.name}</div>
-            {p.description && <div className="muted" style={{ marginTop: 4 }}>{p.description}</div>}
+          <div key={p.id} className="project-card" onClick={() => navigate(`/projects/${p.id}`)}>
+            <div className="icon-badge"><FolderKanban size={20} /></div>
+            <div>
+              <div className="name">{p.name}</div>
+              {p.description && <p className="muted" style={{ marginTop: 4 }}>{p.description}</p>}
+            </div>
           </div>
         ))}
       </div>

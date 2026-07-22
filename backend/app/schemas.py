@@ -60,6 +60,11 @@ class InviteOut(BaseModel):
         from_attributes = True
 
 
+class InviteCreatedOut(InviteOut):
+    email_sent: bool
+    email_configured: bool
+
+
 class AcceptInviteRequest(BaseModel):
     token: str
     name: str

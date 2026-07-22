@@ -23,6 +23,7 @@ export const api = {
   selectContext: (loginToken, body) => request("/auth/select-context", { method: "POST", token: loginToken, body }),
 
   acceptInvite: (body) => request("/invites/accept", { method: "POST", body }),
+  listContexts: (loginToken) => request("/auth/contexts", { token: loginToken }),
   createInvite: (token, body) => request("/invites", { method: "POST", token, body }),
   listInvites: (token) => request("/invites", { token }),
 

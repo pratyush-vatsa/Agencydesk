@@ -22,6 +22,17 @@ export function AuthProvider({ children }) {
     return { contexts: res.contexts, loginToken: res.login_token };
   }, []);
 
+  const loginWithToken = useCallback(async (loginTokenFromInvite) => {
+    // Used right after accepting an invite: we already have a valid login
+    // token (returned by /invites/accept) without ever asking for a
+    // password, so just fetch this identity's contexts directly instead of
+    // sending them back through the credentials form.
+    const res = await api.listContexts(loginTokenFromInvite);
+    setLoginToken(loginTokenFromInvite);
+    setContexts(res.contexts);
+    return { contexts: res.contexts, loginToken: loginTokenFromInvite };
+  }, []);
+
   const selectContext = useCallback(async (ctx, tokenOverride) => {
     const tokenToUse = tokenOverride || loginToken;
     const res = await api.selectContext(tokenToUse, {
@@ -40,7 +51,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthCtx.Provider value={{ loginToken, contexts, session, login, selectContext, logout }}>
+    <AuthCtx.Provider value={{ loginToken, contexts, session, login, loginWithToken, selectContext, logout }}>
       {children}
     </AuthCtx.Provider>
   );

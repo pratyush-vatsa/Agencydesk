@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import { Plus, Users, UserMinus } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -94,15 +95,15 @@ export default function ProjectBoard() {
   );
 
   return (
-    <Shell>
+    <Shell accent="indigo">
       <div className="top-row">
         <div>
           <h1>{project.name}</h1>
-          {project.description && <p className="muted">{project.description}</p>}
+          {project.description && <p className="muted" style={{ marginTop: 6 }}>{project.description}</p>}
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          {isAdmin && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}>Team</button>}
-          {isStaff && <button className="btn" onClick={() => setShowNewTask((s) => !s)}>+ New task</button>}
+        <div style={{ display: "flex", gap: 10 }}>
+          {isAdmin && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}><Users size={15} /> Team</button>}
+          {isStaff && <button className="btn" onClick={() => setShowNewTask((s) => !s)}><Plus size={15} /> New task</button>}
         </div>
       </div>
 
@@ -128,9 +129,9 @@ export default function ProjectBoard() {
           <div className="section-title" style={{ marginTop: 0 }}>Assigned to this project</div>
           {projectTeam.length === 0 && <p className="muted">Nobody assigned yet - agency_members can't see this project until they are.</p>}
           {projectTeam.map((m) => (
-            <div key={m.user_id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0" }}>
+            <div key={m.user_id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0" }}>
               <span>{m.name}</span>
-              <button className="btn secondary" onClick={() => unassign(m.user_id)}>Unassign</button>
+              <button className="btn secondary" onClick={() => unassign(m.user_id)}><UserMinus size={13} /> Unassign</button>
             </div>
           ))}
           {unassignedMembers.length > 0 && (

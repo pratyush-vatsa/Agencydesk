@@ -1,8 +1,12 @@
 import { NavLink, useNavigate } from "react-router-dom";
+import { FolderKanban, Users, Mail, LogOut } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import Logo from "./Logo";
 
-export default function Shell({ children }) {
+// Each page picks its own accent so the app doesn't feel like one flat
+// palette repeated forever - the layout/spacing/shadow language stays
+// consistent, only the accent color shifts.
+export default function Shell({ children, accent = "teal" }) {
   const { session, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -18,11 +22,17 @@ export default function Shell({ children }) {
       <aside className="sidebar">
         <div className="wordmark"><Logo size={22} /> AgencyDesk</div>
         <nav>
-          <NavLink to="/" end className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>Projects</NavLink>
+          <NavLink to="/" end className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
+            <FolderKanban size={16} /> Projects
+          </NavLink>
           {session?.role === "agency_admin" && (
             <>
-              <NavLink to="/clients" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>Clients & invites</NavLink>
-              <NavLink to="/team" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>Team</NavLink>
+              <NavLink to="/clients" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
+                <Mail size={16} /> Clients & invites
+              </NavLink>
+              <NavLink to="/team" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
+                <Users size={16} /> Team
+              </NavLink>
             </>
           )}
         </nav>
@@ -36,10 +46,10 @@ export default function Shell({ children }) {
           </div>
           {session?.client_name && <div className="muted">as {session.client_name}</div>}
           <span className="role-badge">{session?.role.replace("_", " ")}</span>
-          <button className="switch" onClick={handleLogout}>Sign out</button>
+          <button className="switch" onClick={handleLogout}><LogOut size={13} /> Sign out</button>
         </div>
       </aside>
-      <main className="main">{children}</main>
+      <main className={`main page-${accent}`}>{children}</main>
     </div>
   );
 }
