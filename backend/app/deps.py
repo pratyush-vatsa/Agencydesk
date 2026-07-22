@@ -27,6 +27,7 @@ class SessionContext:
     agency_id: str
     role: str  # agency_admin | agency_member | client_user
     client_id: Optional[str]  # set only when role == client_user
+    name: str = ""
 
     @property
     def is_agency_admin(self) -> bool:
@@ -66,6 +67,7 @@ def get_session(
         agency_id=payload["agency_id"],
         role=payload["role"],
         client_id=payload.get("client_id"),
+        name=payload.get("name", ""),
     )
 
 

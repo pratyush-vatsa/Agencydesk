@@ -51,6 +51,7 @@ def select_context(
     agency = db.query(models.Agency).get(body.agency_id)
     if not agency:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Agency not found")
+    user = db.query(models.User).get(user_id)
 
     if body.kind == "agency":
         m = (
@@ -64,9 +65,10 @@ def select_context(
         )
         if not m:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "No active membership in this agency")
-        token = create_session_token(user_id=user_id, agency_id=agency.id, role=m.role.value)
+        token = create_session_token(user_id=user_id, agency_id=agency.id, role=m.role.value, name=user.name)
         return schemas.SessionResponse(access_token=token, role=m.role.value,
-                                        agency_id=agency.id, agency_name=agency.name)
+                                        agency_id=agency.id, agency_name=agency.name, name=user.name,
+                                        user_id=user_id)
 
     elif body.kind == "client":
         if not body.client_id:
@@ -84,9 +86,9 @@ def select_context(
         if not m:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "No active client membership")
         token = create_session_token(user_id=user_id, agency_id=agency.id, role="client_user",
-                                      client_id=body.client_id)
+                                      client_id=body.client_id, name=user.name)
         return schemas.SessionResponse(access_token=token, role="client_user",
                                         agency_id=agency.id, agency_name=agency.name,
-                                        client_id=body.client_id)
+                                        client_id=body.client_id, name=user.name, user_id=user_id)
     else:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "kind must be 'agency' or 'client'")

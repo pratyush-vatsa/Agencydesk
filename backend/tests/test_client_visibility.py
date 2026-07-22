@@ -73,10 +73,12 @@ def test_internal_file_is_hidden_from_client_file_list():
     admin_token = login_and_select("admin@leaktest.dev", agency)
 
     client.post(f"/tasks/{visible_task}/files",
-                json={"filename": "internal-notes.txt", "storage_path": "/x", "visibility": "internal"},
+                files={"file": ("internal-notes.txt", b"secret stuff", "text/plain")},
+                data={"visibility": "internal"},
                 headers=auth_headers(admin_token))
     client.post(f"/tasks/{visible_task}/files",
-                json={"filename": "draft.png", "storage_path": "/y", "visibility": "client_visible"},
+                files={"file": ("draft.png", b"fake png bytes", "image/png")},
+                data={"visibility": "client_visible"},
                 headers=auth_headers(admin_token))
 
     client_token = login_and_select("client@leaktest.dev", agency, kind="client", client_id=client_co)
@@ -84,6 +86,21 @@ def test_internal_file_is_hidden_from_client_file_list():
     assert r.status_code == 200
     filenames = [f["filename"] for f in r.json()]
     assert filenames == ["draft.png"]
+
+
+def test_client_cannot_download_internal_file_even_by_id():
+    agency, admin, client_co, project, internal_task, visible_task = _setup()
+    admin_token = login_and_select("admin@leaktest.dev", agency)
+
+    r = client.post(f"/tasks/{visible_task}/files",
+                     files={"file": ("internal-notes.txt", b"secret stuff", "text/plain")},
+                     data={"visibility": "internal"},
+                     headers=auth_headers(admin_token))
+    file_id = r.json()["id"]
+
+    client_token = login_and_select("client@leaktest.dev", agency, kind="client", client_id=client_co)
+    r = client.get(f"/files/{file_id}/download", headers=auth_headers(client_token))
+    assert r.status_code == 404
 
 
 def test_client_cannot_change_task_status_or_create_tasks():

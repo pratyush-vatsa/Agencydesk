@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import os
+import uuid
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
@@ -8,6 +11,12 @@ from ..access import get_task_or_404, visible_file_query
 
 router = APIRouter(tags=["files"])
 
+# Real files land on disk here, namespaced by agency then task so one
+# tenant's uploads are never physically mixed with another's, and the
+# filesystem layout mirrors the same isolation boundary the schema enforces.
+STORAGE_ROOT = os.environ.get("FILE_STORAGE_ROOT", os.path.join(os.path.dirname(__file__), "..", "..", "uploads"))
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB - generous for design files/docs, not unlimited
+
 
 @router.get("/tasks/{task_id}/files", response_model=list[schemas.FileOut])
 def list_files(task_id: str, session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
@@ -16,19 +25,66 @@ def list_files(task_id: str, session: SessionContext = Depends(get_session), db:
 
 
 @router.post("/tasks/{task_id}/files", response_model=schemas.FileOut)
-def upload_file(task_id: str, body: schemas.FileCreate,
-                 session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+def upload_file(
+    task_id: str,
+    file: UploadFile = File(...),
+    visibility: str = Form("internal"),
+    session: SessionContext = Depends(require_agency_staff),
+    db: Session = Depends(get_db),
+):
+    """
+    A REAL file upload (multipart/form-data), not a filename typed into a
+    textbox - the browser hands us actual bytes here.
+    """
     get_task_or_404(db, session, task_id)
+    if visibility not in ("internal", "client_visible"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid visibility")
+
+    contents = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "File too large (max 15MB)")
+
+    task_dir = os.path.join(STORAGE_ROOT, session.agency_id, task_id)
+    os.makedirs(task_dir, exist_ok=True)
+    stored_name = f"{uuid.uuid4().hex}_{file.filename}"
+    disk_path = os.path.join(task_dir, stored_name)
+    with open(disk_path, "wb") as out:
+        out.write(contents)
+
     f = models.FileAttachment(
         agency_id=session.agency_id, task_id=task_id, uploaded_by_user_id=session.user_id,
-        filename=body.filename, storage_path=body.storage_path,
-        visibility=models.Visibility(body.visibility),
-        approval_status=models.FileApproval.pending if body.visibility == "client_visible" else None,
+        filename=file.filename, storage_path=os.path.join(session.agency_id, task_id, stored_name),
+        visibility=models.Visibility(visibility),
+        approval_status=models.FileApproval.pending if visibility == "client_visible" else None,
     )
     db.add(f)
     db.commit()
     db.refresh(f)
     return f
+
+
+@router.get("/files/{file_id}/download")
+def download_file(file_id: str, session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
+    """
+    Streams the actual bytes back - gated behind the exact same
+    get_task_or_404 + visibility check every other file/comment endpoint
+    uses, so a client can't download an internal file just by knowing its id.
+    """
+    f = (
+        db.query(models.FileAttachment)
+        .filter(models.FileAttachment.id == file_id, models.FileAttachment.agency_id == session.agency_id)
+        .first()
+    )
+    if not f:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+    get_task_or_404(db, session, f.task_id)  # applies role + client-visibility gate
+    if session.role == "client_user" and f.visibility != models.Visibility.client_visible:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+
+    disk_path = os.path.join(STORAGE_ROOT, f.storage_path)
+    if not os.path.exists(disk_path):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File missing from storage")
+    return FileResponse(disk_path, filename=f.filename)
 
 
 @router.patch("/files/{file_id}/approval", response_model=schemas.FileOut)

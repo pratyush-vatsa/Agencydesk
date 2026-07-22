@@ -15,12 +15,31 @@ Run with: python seed.py   (after `alembic upgrade head`)
 All seeded users share the password: password123
 """
 from datetime import date, timedelta
+import os
+import uuid
 
 from app.database import SessionLocal, engine
 from app import models
 from app.auth import hash_password
 
 PASSWORD = "password123"
+
+STORAGE_ROOT = os.path.join(os.path.dirname(__file__), "uploads")
+
+
+def seed_file(agency_id, task_id, filename, content: bytes) -> str:
+    """Writes a real placeholder file to disk so /files/{id}/download actually
+    works for seeded data too, and returns the storage_path to save on the row."""
+    task_dir = os.path.join(STORAGE_ROOT, agency_id, task_id)
+    os.makedirs(task_dir, exist_ok=True)
+    stored_name = f"{uuid.uuid4().hex}_{filename}"
+    with open(os.path.join(task_dir, stored_name), "wb") as f:
+        f.write(content)
+    return os.path.join(agency_id, task_id, stored_name)
+
+
+import shutil
+shutil.rmtree(STORAGE_ROOT, ignore_errors=True)
 
 db = SessionLocal()
 
@@ -84,11 +103,15 @@ db.add(models.Comment(agency_id=pixel.id, task_id=t1.id, author_user_id=pixel_ad
                        visibility=models.Visibility.internal))
 
 db.add(models.FileAttachment(agency_id=pixel.id, task_id=t1.id, uploaded_by_user_id=pixel_member.id,
-                              filename="hero-draft-v1.png", storage_path="/files/hero-draft-v1.png",
+                              filename="hero-draft-v1.png",
+                              storage_path=seed_file(pixel.id, t1.id, "hero-draft-v1.png",
+                                                      b"(placeholder image bytes for demo purposes)"),
                               visibility=models.Visibility.client_visible,
                               approval_status=models.FileApproval.pending))
 db.add(models.FileAttachment(agency_id=pixel.id, task_id=t2.id, uploaded_by_user_id=pixel_admin.id,
-                              filename="dns-notes-internal.txt", storage_path="/files/dns-notes-internal.txt",
+                              filename="dns-notes-internal.txt",
+                              storage_path=seed_file(pixel.id, t2.id, "dns-notes-internal.txt",
+                                                      b"Internal notes: DNS records to fix before launch."),
                               visibility=models.Visibility.internal))
 
 db.add(models.TimeEntry(agency_id=pixel.id, task_id=t1.id, user_id=pixel_member.id,

@@ -5,6 +5,7 @@ import AcceptInvite from "./pages/AcceptInvite";
 import ProjectsList from "./pages/ProjectsList";
 import ProjectBoard from "./pages/ProjectBoard";
 import ClientsAndInvites from "./pages/ClientsAndInvites";
+import Team from "./pages/Team";
 
 function RequireSession({ children }) {
   const { session } = useAuth();
@@ -20,6 +21,7 @@ function AppRoutes() {
       <Route path="/" element={<RequireSession><ProjectsList /></RequireSession>} />
       <Route path="/projects/:projectId" element={<RequireSession><ProjectBoard /></RequireSession>} />
       <Route path="/clients" element={<RequireSession><ClientsAndInvites /></RequireSession>} />
+      <Route path="/team" element={<RequireSession><Team /></RequireSession>} />
     </Routes>
   );
 }

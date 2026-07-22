@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .routers import auth, invites, clients, projects, tasks, comments, files, time_entries, dashboard
+from .routers import auth, invites, clients, projects, tasks, comments, files, time_entries, dashboard, team
 
 app = FastAPI(title="AgencyDesk API")
 
@@ -22,6 +22,7 @@ app.include_router(comments.router)
 app.include_router(files.router)
 app.include_router(time_entries.router)
 app.include_router(dashboard.router)
+app.include_router(team.router)
 
 
 @app.get("/health")

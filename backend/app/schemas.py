@@ -36,6 +36,8 @@ class SessionResponse(BaseModel):
     agency_id: str
     agency_name: str
     client_id: Optional[str] = None
+    name: str
+    user_id: str
 
 
 # ---- invites ----
@@ -158,12 +160,6 @@ class CommentOut(BaseModel):
 
 # ---- files ----
 
-class FileCreate(BaseModel):
-    filename: str
-    storage_path: str
-    visibility: str = "internal"
-
-
 class FileApprovalUpdate(BaseModel):
     approval_status: str  # approved | needs_changes
 
@@ -172,7 +168,6 @@ class FileOut(BaseModel):
     id: str
     task_id: str
     filename: str
-    storage_path: str
     visibility: str
     approval_status: Optional[str]
     uploaded_by_user_id: str

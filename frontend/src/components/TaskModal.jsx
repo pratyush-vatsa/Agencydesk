@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 
 const STATUSES = ["todo", "in_progress", "in_review", "done"];
 
-export default function TaskModal({ taskId, onClose }) {
+export default function TaskModal({ taskId, members = [], onClose }) {
   const { session } = useAuth();
   const [task, setTask] = useState(null);
   const [comments, setComments] = useState([]);
@@ -14,12 +14,18 @@ export default function TaskModal({ taskId, onClose }) {
 
   const [newComment, setNewComment] = useState("");
   const [commentVisibility, setCommentVisibility] = useState("client_visible");
-  const [newFileName, setNewFileName] = useState("");
   const [fileVisibility, setFileVisibility] = useState("internal");
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef(null);
   const [timeMinutes, setTimeMinutes] = useState("");
   const [timeNote, setTimeNote] = useState("");
 
   const canWriteFully = session.role !== "client_user";
+
+  function memberName(userId) {
+    const m = members.find((m) => m.user_id === userId);
+    return m ? m.name : "Unknown";
+  }
 
   async function load() {
     try {
@@ -42,10 +48,13 @@ export default function TaskModal({ taskId, onClose }) {
   useEffect(() => { load(); }, [taskId]);
 
   async function changeStatus(status) {
-    try {
-      await api.updateTask(session.access_token, taskId, { status });
-      load();
-    } catch (err) { setError(err.message); }
+    try { await api.updateTask(session.access_token, taskId, { status }); load(); }
+    catch (err) { setError(err.message); }
+  }
+
+  async function updateField(field, value) {
+    try { await api.updateTask(session.access_token, taskId, { [field]: value || null }); load(); }
+    catch (err) { setError(err.message); }
   }
 
   async function submitComment(e) {
@@ -62,22 +71,26 @@ export default function TaskModal({ taskId, onClose }) {
 
   async function submitFile(e) {
     e.preventDefault();
+    const file = fileInputRef.current?.files?.[0];
+    if (!file) { setError("Choose a file first"); return; }
+    setUploading(true);
+    setError("");
     try {
-      await api.uploadFile(session.access_token, taskId, {
-        filename: newFileName,
-        storage_path: `/files/${newFileName}`,
-        visibility: fileVisibility,
-      });
-      setNewFileName("");
+      await api.uploadFile(session.access_token, taskId, file, fileVisibility);
+      fileInputRef.current.value = "";
       load();
     } catch (err) { setError(err.message); }
+    finally { setUploading(false); }
+  }
+
+  async function download(f) {
+    try { await api.downloadFile(session.access_token, f.id, f.filename); }
+    catch (err) { setError(err.message); }
   }
 
   async function setApproval(fileId, status) {
-    try {
-      await api.setFileApproval(session.access_token, fileId, status);
-      load();
-    } catch (err) { setError(err.message); }
+    try { await api.setFileApproval(session.access_token, fileId, status); load(); }
+    catch (err) { setError(err.message); }
   }
 
   async function submitTime(e) {
@@ -101,11 +114,16 @@ export default function TaskModal({ taskId, onClose }) {
               <h2>{task.title}</h2>
               <button className="btn secondary" onClick={onClose}>Close</button>
             </div>
-            <span className={`vis-tag ${task.visibility}`}>{task.visibility === "client_visible" ? "Client-visible" : "Internal"}</span>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <span className={`vis-tag ${task.visibility}`}>{task.visibility === "client_visible" ? "Client-visible" : "Internal"}</span>
+              <span className={`pill priority-${task.priority}`}>{task.priority}</span>
+              {task.due_date && <span className="pill">Due {task.due_date}</span>}
+              <span className="pill">{task.assignee_user_id ? memberName(task.assignee_user_id) : "Unassigned"}</span>
+            </div>
 
             <div className="section-title">Status</div>
             {canWriteFully ? (
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {STATUSES.map((s) => (
                   <button key={s} className={`btn ${task.status === s ? "" : "secondary"}`} onClick={() => changeStatus(s)}>
                     {s.replace("_", " ")}
@@ -116,11 +134,41 @@ export default function TaskModal({ taskId, onClose }) {
               <span className={`pill status-${task.status}`}>{task.status.replace("_", " ")}</span>
             )}
 
+            {canWriteFully && (
+              <>
+                <div className="section-title">Details</div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div className="field">
+                    <label>Priority</label>
+                    <select value={task.priority} onChange={(e) => updateField("priority", e.target.value)}>
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                      <option value="urgent">Urgent</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>Due date</label>
+                    <input type="date" value={task.due_date || ""} onChange={(e) => updateField("due_date", e.target.value)} />
+                  </div>
+                </div>
+                <div className="field">
+                  <label>Assignee</label>
+                  <select value={task.assignee_user_id || ""} onChange={(e) => updateField("assignee_user_id", e.target.value)}>
+                    <option value="">Unassigned</option>
+                    {members.filter((m) => m.status === "active").map((m) => (
+                      <option key={m.user_id} value={m.user_id}>{m.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
+
             <div className="section-title">Files</div>
             {files.map((f) => (
               <div key={f.id} className={`file-row ${f.visibility}`}>
                 <div>
-                  <div>{f.filename}</div>
+                  <div style={{ cursor: "pointer", textDecoration: "underline" }} onClick={() => download(f)}>{f.filename}</div>
                   <span className={`vis-tag ${f.visibility}`}>{f.visibility === "client_visible" ? "Client" : "Internal"}</span>
                   {f.approval_status && <span className={`pill approval-${f.approval_status}`} style={{ marginLeft: 6 }}>{f.approval_status.replace("_", " ")}</span>}
                 </div>
@@ -134,13 +182,13 @@ export default function TaskModal({ taskId, onClose }) {
             ))}
             {files.length === 0 && <p className="muted">No files yet.</p>}
             {canWriteFully && (
-              <form onSubmit={submitFile} style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <input placeholder="filename.png" value={newFileName} onChange={(e) => setNewFileName(e.target.value)} required style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
+              <form onSubmit={submitFile} style={{ display: "flex", gap: 8, marginTop: 8, alignItems: "center" }}>
+                <input ref={fileInputRef} type="file" required style={{ flex: 1 }} />
                 <select value={fileVisibility} onChange={(e) => setFileVisibility(e.target.value)}>
                   <option value="internal">Internal</option>
                   <option value="client_visible">Client-visible</option>
                 </select>
-                <button className="btn">Attach</button>
+                <button className="btn" disabled={uploading}>{uploading ? "Uploading..." : "Upload"}</button>
               </form>
             )}
 

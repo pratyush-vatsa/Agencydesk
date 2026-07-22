@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../AuthContext";
+import Logo from "../components/Logo";
 
 export default function Login() {
-  const { login, contexts, selectContext } = useAuth();
+  const { login, selectContext } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [stage, setStage] = useState("credentials"); // credentials | pick-context
+  const [pendingContexts, setPendingContexts] = useState([]);
+  const [pendingToken, setPendingToken] = useState(null);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
 
@@ -16,13 +19,17 @@ export default function Login() {
     setError("");
     setBusy(true);
     try {
-      const ctxs = await login(email, password);
-      if (ctxs.length === 0) {
+      const { contexts, loginToken } = await login(email, password);
+      if (contexts.length === 0) {
         setError("This account has no active access anywhere. Ask an admin for an invite.");
-      } else if (ctxs.length === 1) {
-        await selectContext(ctxs[0]);
+      } else if (contexts.length === 1) {
+        // Pass the fresh token straight through - don't rely on state having
+        // caught up yet.
+        await selectContext(contexts[0], loginToken);
         navigate("/");
       } else {
+        setPendingContexts(contexts);
+        setPendingToken(loginToken);
         setStage("pick-context");
       }
     } catch (err) {
@@ -34,8 +41,9 @@ export default function Login() {
 
   async function pick(ctx) {
     setBusy(true);
+    setError("");
     try {
-      await selectContext(ctx);
+      await selectContext(ctx, pendingToken);
       navigate("/");
     } catch (err) {
       setError(err.message);
@@ -46,11 +54,13 @@ export default function Login() {
 
   return (
     <div className="login-screen">
+      <div className="login-backdrop-shape" />
       <div className="login-card">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 24 }}>
-          <span style={{ width: 12, height: 12, borderRadius: "50%", background: "var(--teal)", display: "inline-block" }} />
+        <div className="login-brand">
+          <Logo size={34} />
           <h2>AgencyDesk</h2>
         </div>
+        <p className="muted" style={{ marginBottom: 22 }}>Client & project management for agencies.</p>
 
         {error && <div className="error-banner">{error}</div>}
 
@@ -58,7 +68,7 @@ export default function Login() {
           <form onSubmit={handleLogin}>
             <div className="field">
               <label>Email</label>
-              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@agency.com" />
+              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@agency.com" autoFocus />
             </div>
             <div className="field">
               <label>Password</label>
@@ -67,10 +77,15 @@ export default function Login() {
             <button className="btn" style={{ width: "100%" }} disabled={busy}>
               {busy ? "Signing in..." : "Sign in"}
             </button>
-            <p className="muted" style={{ marginTop: 16 }}>
-              Seeded logins (password: password123): admin@pixelco.dev, dev@pixelco.dev,
-              admin@northwind.dev, jordan@sharedcontact.dev (client contact in both agencies).
-            </p>
+            <div className="seed-hint">
+              <div className="seed-hint-title">Seeded logins <span className="muted">(password: password123)</span></div>
+              <ul>
+                <li><code>admin@pixelco.dev</code> — agency admin</li>
+                <li><code>dev@pixelco.dev</code> — agency member</li>
+                <li><code>admin@northwind.dev</code> — a different agency</li>
+                <li><code>jordan@sharedcontact.dev</code> — client contact in both agencies</li>
+              </ul>
+            </div>
           </form>
         )}
 
@@ -79,8 +94,8 @@ export default function Login() {
             <p className="muted" style={{ marginBottom: 14 }}>
               This account has access in more than one place. Choose where you want to go:
             </p>
-            {contexts.map((ctx, i) => (
-              <div key={i} className="context-option" onClick={() => pick(ctx)}>
+            {pendingContexts.map((ctx, i) => (
+              <div key={i} className="context-option" onClick={() => !busy && pick(ctx)}>
                 <div>
                   <div style={{ fontWeight: 600 }}>{ctx.agency_name}</div>
                   <div className="muted">

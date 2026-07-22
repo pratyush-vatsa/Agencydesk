@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -7,6 +7,7 @@ import TaskModal from "../components/TaskModal";
 
 const STATUSES = ["todo", "in_progress", "in_review", "done"];
 const STATUS_LABELS = { todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done" };
+const PRIORITY_ORDER = { urgent: 0, high: 1, medium: 2, low: 3 };
 
 export default function ProjectBoard() {
   const { projectId } = useParams();
@@ -14,22 +15,41 @@ export default function ProjectBoard() {
   const [project, setProject] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [dashboard, setDashboard] = useState(null);
+  const [allMembers, setAllMembers] = useState([]); // whole agency, for admin to assign to project
+  const [projectTeam, setProjectTeam] = useState([]); // who's actually assigned to this project
   const [error, setError] = useState("");
   const [showNewTask, setShowNewTask] = useState(false);
-  const [title, setTitle] = useState("");
-  const [visibility, setVisibility] = useState("internal");
+  const [showTeam, setShowTeam] = useState(false);
+  const [form, setForm] = useState({ title: "", visibility: "internal", priority: "medium", due_date: "", assignee_user_id: "" });
   const [activeTaskId, setActiveTaskId] = useState(null);
+
+  const isAdmin = session.role === "agency_admin";
+  const isStaff = session.role !== "client_user";
+
+  function memberName(userId) {
+    const m = allMembers.find((m) => m.user_id === userId);
+    return m ? m.name : null;
+  }
 
   async function load() {
     try {
-      const [p, t, d] = await Promise.all([
+      const calls = [
         api.getProject(session.access_token, projectId),
         api.listTasks(session.access_token, projectId),
         api.projectDashboard(session.access_token, projectId),
-      ]);
-      setProject(p);
-      setTasks(t);
-      setDashboard(d);
+      ];
+      if (isStaff) {
+        calls.push(api.listTeamMembers(session.access_token));
+        calls.push(api.listProjectTeam(session.access_token, projectId));
+      }
+      const results = await Promise.all(calls);
+      setProject(results[0]);
+      setTasks(results[1]);
+      setDashboard(results[2]);
+      if (isStaff) {
+        setAllMembers(results[3]);
+        setProjectTeam(results[4]);
+      }
     } catch (err) {
       setError(err.message);
     }
@@ -40,16 +60,38 @@ export default function ProjectBoard() {
   async function createTask(e) {
     e.preventDefault();
     try {
-      await api.createTask(session.access_token, projectId, { title, visibility });
+      await api.createTask(session.access_token, projectId, {
+        title: form.title,
+        visibility: form.visibility,
+        priority: form.priority,
+        due_date: form.due_date || null,
+        assignee_user_id: form.assignee_user_id || null,
+      });
       setShowNewTask(false);
-      setTitle("");
+      setForm({ title: "", visibility: "internal", priority: "medium", due_date: "", assignee_user_id: "" });
       load();
     } catch (err) {
       setError(err.message);
     }
   }
 
+  async function assign(userId) {
+    try { await api.assignMember(session.access_token, projectId, userId); load(); }
+    catch (err) { setError(err.message); }
+  }
+
+  async function unassign(userId) {
+    try {
+      const res = await api.unassignMember(session.access_token, projectId, userId);
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
   if (!project) return <Shell>{error ? <div className="error-banner">{error}</div> : <p className="muted">Loading...</p>}</Shell>;
+
+  const unassignedMembers = allMembers.filter(
+    (m) => m.status === "active" && m.role === "agency_member" && !projectTeam.some((t) => t.user_id === m.user_id)
+  );
 
   return (
     <Shell>
@@ -58,9 +100,10 @@ export default function ProjectBoard() {
           <h1>{project.name}</h1>
           {project.description && <p className="muted">{project.description}</p>}
         </div>
-        {session.role !== "client_user" && (
-          <button className="btn" onClick={() => setShowNewTask((s) => !s)}>+ New task</button>
-        )}
+        <div style={{ display: "flex", gap: 8 }}>
+          {isAdmin && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}>Team</button>}
+          {isStaff && <button className="btn" onClick={() => setShowNewTask((s) => !s)}>+ New task</button>}
+        </div>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
@@ -80,18 +123,68 @@ export default function ProjectBoard() {
         </div>
       )}
 
+      {showTeam && isAdmin && (
+        <div className="card" style={{ marginBottom: 20 }}>
+          <div className="section-title" style={{ marginTop: 0 }}>Assigned to this project</div>
+          {projectTeam.length === 0 && <p className="muted">Nobody assigned yet - agency_members can't see this project until they are.</p>}
+          {projectTeam.map((m) => (
+            <div key={m.user_id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0" }}>
+              <span>{m.name}</span>
+              <button className="btn secondary" onClick={() => unassign(m.user_id)}>Unassign</button>
+            </div>
+          ))}
+          {unassignedMembers.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <label className="muted" style={{ fontSize: 12.5, fontWeight: 600 }}>Add a member</label>
+              <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                <select id="add-member-select" style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }}>
+                  {unassignedMembers.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
+                </select>
+                <button className="btn" onClick={() => assign(document.getElementById("add-member-select").value)}>Assign</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {showNewTask && (
         <form className="card" style={{ marginBottom: 20 }} onSubmit={createTask}>
           <div className="field">
             <label>Title</label>
-            <input required value={title} onChange={(e) => setTitle(e.target.value)} />
+            <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
           </div>
-          <div className="field">
-            <label>Visibility</label>
-            <select value={visibility} onChange={(e) => setVisibility(e.target.value)}>
-              <option value="internal">Internal (agency-only)</option>
-              <option value="client_visible">Client-visible</option>
-            </select>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="field">
+              <label>Priority</label>
+              <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Due date</label>
+              <input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="field">
+              <label>Visibility</label>
+              <select value={form.visibility} onChange={(e) => setForm({ ...form, visibility: e.target.value })}>
+                <option value="internal">Internal (agency-only)</option>
+                <option value="client_visible">Client-visible</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Assignee</label>
+              <select value={form.assignee_user_id} onChange={(e) => setForm({ ...form, assignee_user_id: e.target.value })}>
+                <option value="">Unassigned</option>
+                {allMembers.filter((m) => m.status === "active").map((m) => (
+                  <option key={m.user_id} value={m.user_id}>{m.name}</option>
+                ))}
+              </select>
+            </div>
           </div>
           <button className="btn">Create task</button>
         </form>
@@ -101,22 +194,29 @@ export default function ProjectBoard() {
         {STATUSES.map((status) => (
           <div className="board-col" key={status}>
             <h4>{STATUS_LABELS[status]}</h4>
-            {tasks.filter((t) => t.status === status).map((t) => (
-              <div key={t.id} className={`task-card rail ${t.visibility}`} onClick={() => setActiveTaskId(t.id)}>
-                <div className="title">{t.title}</div>
-                <div className="meta">
-                  <span className={`vis-tag ${t.visibility}`}>{t.visibility === "client_visible" ? "Client" : "Internal"}</span>
-                  {t.priority && <span>{t.priority}</span>}
+            {tasks
+              .filter((t) => t.status === status)
+              .sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority])
+              .map((t) => (
+                <div key={t.id} className={`task-card rail ${t.visibility}`} onClick={() => setActiveTaskId(t.id)}>
+                  <div className="title">{t.title}</div>
+                  <div className="meta">
+                    <span className={`vis-tag ${t.visibility}`}>{t.visibility === "client_visible" ? "Client" : "Internal"}</span>
+                    <span className={`pill priority-${t.priority}`}>{t.priority}</span>
+                  </div>
+                  <div className="meta" style={{ marginTop: 6 }}>
+                    <span>{t.assignee_user_id ? (memberName(t.assignee_user_id) || "Assigned") : "Unassigned"}</span>
+                    {t.due_date && <span>Due {t.due_date}</span>}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
             {tasks.filter((t) => t.status === status).length === 0 && <p className="muted" style={{ fontSize: 12 }}>Nothing here</p>}
           </div>
         ))}
       </div>
 
       {activeTaskId && (
-        <TaskModal taskId={activeTaskId} onClose={() => { setActiveTaskId(null); load(); }} />
+        <TaskModal taskId={activeTaskId} members={allMembers} onClose={() => { setActiveTaskId(null); load(); }} />
       )}
     </Shell>
   );

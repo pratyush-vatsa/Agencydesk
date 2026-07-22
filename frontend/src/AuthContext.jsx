@@ -15,11 +15,16 @@ export function AuthProvider({ children }) {
     const res = await api.login(email, password);
     setLoginToken(res.login_token);
     setContexts(res.contexts);
-    return res.contexts;
+    // Return the token directly (not via state) so callers that immediately
+    // need to select a context don't hit React's async state-update delay -
+    // that stale-closure gap was exactly what caused the "Missing token"
+    // error on the very first sign-in attempt.
+    return { contexts: res.contexts, loginToken: res.login_token };
   }, []);
 
-  const selectContext = useCallback(async (ctx) => {
-    const res = await api.selectContext(loginToken, {
+  const selectContext = useCallback(async (ctx, tokenOverride) => {
+    const tokenToUse = tokenOverride || loginToken;
+    const res = await api.selectContext(tokenToUse, {
       kind: ctx.kind, agency_id: ctx.agency_id, client_id: ctx.client_id,
     });
     const s = { ...res, agency_name: ctx.agency_name, client_name: ctx.client_name };

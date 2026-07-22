@@ -1,12 +1,13 @@
 const BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
-async function request(path, { method = "GET", body, token } = {}) {
-  const headers = { "Content-Type": "application/json" };
+async function request(path, { method = "GET", body, token, formData } = {}) {
+  const headers = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (body) headers["Content-Type"] = "application/json";
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    body: formData || (body ? JSON.stringify(body) : undefined),
   });
   const isJson = res.headers.get("content-type")?.includes("application/json");
   const data = isJson ? await res.json() : null;
@@ -23,6 +24,7 @@ export const api = {
 
   acceptInvite: (body) => request("/invites/accept", { method: "POST", body }),
   createInvite: (token, body) => request("/invites", { method: "POST", token, body }),
+  listInvites: (token) => request("/invites", { token }),
 
   listClients: (token) => request("/clients", { token }),
   createClient: (token, body) => request("/clients", { method: "POST", token, body }),
@@ -37,6 +39,9 @@ export const api = {
   removeAgencyMember: (token, userId) =>
     request(`/projects/agency-members/${userId}`, { method: "DELETE", token }),
   projectDashboard: (token, id) => request(`/projects/${id}/dashboard`, { token }),
+  listProjectTeam: (token, projectId) => request(`/projects/${projectId}/team`, { token }),
+
+  listTeamMembers: (token) => request("/team/members", { token }),
 
   listTasks: (token, projectId) => request(`/projects/${projectId}/tasks`, { token }),
   createTask: (token, projectId, body) => request(`/projects/${projectId}/tasks`, { method: "POST", token, body }),
@@ -47,9 +52,25 @@ export const api = {
   createComment: (token, taskId, body) => request(`/tasks/${taskId}/comments`, { method: "POST", token, body }),
 
   listFiles: (token, taskId) => request(`/tasks/${taskId}/files`, { token }),
-  uploadFile: (token, taskId, body) => request(`/tasks/${taskId}/files`, { method: "POST", token, body }),
+  uploadFile: (token, taskId, fileObj, visibility) => {
+    const fd = new FormData();
+    fd.append("file", fileObj);
+    fd.append("visibility", visibility);
+    return request(`/tasks/${taskId}/files`, { method: "POST", token, formData: fd });
+  },
   setFileApproval: (token, fileId, status) =>
     request(`/files/${fileId}/approval`, { method: "PATCH", token, body: { approval_status: status } }),
+  downloadFile: async (token, fileId, filename) => {
+    const res = await fetch(`${BASE}/files/${fileId}/download`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error("Download failed");
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
 
   listTimeEntries: (token, taskId) => request(`/tasks/${taskId}/time-entries`, { token }),
   logTime: (token, taskId, body) => request(`/tasks/${taskId}/time-entries`, { method: "POST", token, body }),

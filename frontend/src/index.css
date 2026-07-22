@@ -103,6 +103,22 @@ input, select, textarea {
   color: #fff;
 }
 
+.sidebar .user-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.sidebar .avatar {
+  width: 30px; height: 30px; border-radius: 50%;
+  background: var(--teal);
+  color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 13px;
+  flex-shrink: 0;
+}
+.sidebar .user-name { font-weight: 600; font-size: 13.5px; color: #fff; }
+
 .sidebar .ctx-card {
   margin-top: auto;
   background: rgba(255,255,255,0.06);
@@ -215,6 +231,11 @@ input, select, textarea {
 .pill.approval-approved { background: var(--teal-wash); color: var(--teal-dark); }
 .pill.approval-needs_changes { background: var(--danger-wash); color: var(--danger); }
 
+.pill.priority-low { background: var(--slate-wash); color: var(--ink-soft); }
+.pill.priority-medium { background: var(--gold-wash); color: var(--gold); }
+.pill.priority-high { background: #FBE3D8; color: #B2531F; }
+.pill.priority-urgent { background: var(--danger-wash); color: var(--danger); }
+
 .top-row {
   display: flex;
   justify-content: space-between;
@@ -256,15 +277,41 @@ input, select, textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--ink);
+  background:
+    radial-gradient(circle at 15% 20%, rgba(31,111,107,0.35), transparent 45%),
+    radial-gradient(circle at 85% 80%, rgba(185,139,42,0.20), transparent 45%),
+    var(--ink);
+  position: relative;
+  overflow: hidden;
 }
 
 .login-card {
   background: var(--paper-raised);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 36px;
-  width: 360px;
+  width: 380px;
+  box-shadow: 0 30px 60px -20px rgba(0,0,0,0.45);
+  position: relative;
+  z-index: 1;
 }
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.login-brand h2 { font-size: 22px; }
+
+.seed-hint {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.seed-hint-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 8px; letter-spacing: 0.03em; }
+.seed-hint ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-soft); }
+.seed-hint li { margin-bottom: 3px; }
+.seed-hint code { background: var(--slate-wash); padding: 1px 5px; border-radius: 4px; font-size: 11.5px; }
 
 .context-option {
   border: 1px solid var(--line);

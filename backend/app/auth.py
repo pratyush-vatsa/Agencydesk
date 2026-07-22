@@ -40,13 +40,14 @@ def create_login_token(user_id: str) -> str:
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
-def create_session_token(*, user_id: str, agency_id: str, role: str,
+def create_session_token(*, user_id: str, agency_id: str, role: str, name: str,
                           client_id: Optional[str] = None) -> str:
     payload = {
         "type": "session",
         "sub": user_id,
         "agency_id": agency_id,
         "role": role,
+        "name": name,
         "client_id": client_id,
         "exp": time.time() + SESSION_TOKEN_TTL_SECONDS,
     }
