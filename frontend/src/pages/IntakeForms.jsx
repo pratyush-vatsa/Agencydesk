@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Send, ClipboardList, Check, X, Plus, Trash2 } from "lucide-react";
+import { Send, ClipboardList, Check, X, Plus, Trash2, Paperclip, Download } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -16,6 +16,7 @@ export default function IntakeForms() {
   const [forms, setForms] = useState([]);
   const [clients, setClients] = useState([]);
   const [projectRequests, setProjectRequests] = useState(null);
+  const [attachments, setAttachments] = useState({}); // submission_id -> [{id, filename}]
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -34,6 +35,12 @@ export default function IntakeForms() {
     } catch (err) { setError(err.message); }
   }
   useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+    if (tab === "requests" && projectRequests) {
+      projectRequests.forEach((r) => loadAttachments(r.submission_id));
+    }
+  }, [tab, projectRequests]);
 
   async function sendForm(e) {
     e.preventDefault();
@@ -82,6 +89,19 @@ export default function IntakeForms() {
       else await api.rejectProjectRequest(session.access_token, id);
       load();
     } catch (err) { setError(err.message); }
+  }
+
+  async function loadAttachments(submissionId) {
+    if (attachments[submissionId]) return; // already loaded
+    try {
+      const files = await api.listSubmissionFiles(session.access_token, submissionId);
+      setAttachments((prev) => ({ ...prev, [submissionId]: files }));
+    } catch (err) { setError(err.message); }
+  }
+
+  async function download(fileId, filename) {
+    try { await api.downloadSubmissionFile(session.access_token, fileId, filename); }
+    catch (err) { setError(err.message); }
   }
 
   return (
@@ -192,6 +212,17 @@ export default function IntakeForms() {
                     {r.deadline && <div><span className="muted">Deadline: </span>{r.deadline}</div>}
                     {r.budget && <div><span className="muted">Budget: </span>{r.budget}</div>}
                   </div>
+                  {attachments[r.submission_id]?.length > 0 && (
+                    <div style={{ marginTop: 10 }}>
+                      <span className="muted" style={{ fontSize: 12 }}>Brand assets: </span>
+                      {attachments[r.submission_id].map((file) => (
+                        <button key={file.id} className="btn secondary" style={{ marginRight: 6, marginTop: 4 }}
+                                onClick={() => download(file.id, file.filename)}>
+                          <Download size={12} /> {file.filename}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 {r.status === "pending" && (
                   <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>

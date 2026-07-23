@@ -64,6 +64,26 @@ export const api = {
   postClientLogMessage: (token, clientId, body) =>
     request(`/clients/${clientId}/log`, { method: "POST", token, body: { body } }),
 
+  uploadSubmissionFile: (token, submissionId, fileObj) => {
+    const fd = new FormData();
+    fd.append("file", fileObj);
+    return request(`/intake-form-submissions/${submissionId}/files`, { method: "POST", token, formData: fd });
+  },
+  listSubmissionFiles: (token, submissionId) => request(`/intake-form-submissions/${submissionId}/files`, { token }),
+  downloadSubmissionFile: async (token, fileId, filename) => {
+    const res = await fetch(`${BASE}/intake-form-submissions/files/${fileId}/download`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error("Download failed");
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
   listTasks: (token, projectId) => request(`/projects/${projectId}/tasks`, { token }),
   createTask: (token, projectId, body) => request(`/projects/${projectId}/tasks`, { method: "POST", token, body }),
   getTask: (token, id) => request(`/tasks/${id}`, { token }),
