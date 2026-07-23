@@ -142,3 +142,87 @@ def send_invite_email(*, to_email: str, agency_name: str, role: str, token: str)
         # row and link still exist and can be resent or copied manually.
         print(f"[email:error] Failed to send invite to {to_email}: {e}")
         return False
+
+
+def _send_simple(to_email: str, subject: str, heading: str, body_html: str, cta_label: str, cta_link: str) -> bool:
+    """Shared template for the smaller transactional emails (password
+    reset, email verification) - same header/CTA-button visual language as
+    the invite email, just a shorter body."""
+    if not is_email_configured():
+        print(f"[email:not-configured] Would send '{subject}' to {to_email} -> {cta_link}")
+        return False
+
+    text_body = f"{heading}\n\n{cta_label}: {cta_link}\n\nIf you didn't request this, you can safely ignore this email."
+    html_body = f"""\
+<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#F2F4F2;font-family:-apple-system,'Segoe UI',Inter,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F4F2;padding:32px 16px;">
+    <tr><td align="center">
+      <table role="presentation" width="480" cellpadding="0" cellspacing="0"
+             style="background:#ffffff;border-radius:16px;overflow:hidden;max-width:480px;width:100%;">
+        <tr>
+          <td style="background:linear-gradient(135deg,#0F3230,#1F6F6B);padding:28px 36px;">
+            <span style="color:#ffffff;font-size:18px;font-weight:700;">AgencyDesk</span>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:36px;">
+            <h1 style="font-size:20px;color:#14181A;margin:0 0 14px;">{heading}</h1>
+            <p style="font-size:14.5px;color:#3A413D;line-height:1.6;margin:0 0 26px;">{body_html}</p>
+            <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+              <td style="background:#1F6F6B;border-radius:8px;">
+                <a href="{cta_link}" style="display:inline-block;padding:12px 22px;color:#ffffff;
+                   text-decoration:none;font-weight:600;font-size:14px;">{cta_label}</a>
+              </td>
+            </tr></table>
+            <p style="font-size:12px;color:#8A928D;margin:26px 0 0;">
+              Or paste this link into your browser:<br><span style="color:#1F6F6B;word-break:break-all;">{cta_link}</span>
+            </p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:18px 36px;background:#F7F8F6;border-top:1px solid #E4E7E3;">
+            <p style="font-size:11.5px;color:#8A928D;margin:0;">If you didn't request this, you can safely ignore this email.</p>
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>
+"""
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = f"{FROM_NAME} <{FROM_EMAIL}>"
+    msg["To"] = to_email
+    msg.attach(MIMEText(text_body, "plain"))
+    msg.attach(MIMEText(html_body, "html"))
+    try:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
+            server.starttls()
+            server.login(SMTP_USER, SMTP_PASSWORD)
+            server.sendmail(FROM_EMAIL, [to_email], msg.as_string())
+        return True
+    except Exception as e:
+        print(f"[email:error] Failed to send '{subject}' to {to_email}: {e}")
+        return False
+
+
+def send_password_reset_email(*, to_email: str, token: str) -> bool:
+    link = f"{APP_BASE_URL}/reset-password?token={token}"
+    return _send_simple(
+        to_email, "Reset your AgencyDesk password", "Reset your password",
+        "We received a request to reset the password on your AgencyDesk account. "
+        "This link expires in 1 hour.",
+        "Reset password", link,
+    )
+
+
+def send_verification_email(*, to_email: str, token: str) -> bool:
+    link = f"{APP_BASE_URL}/verify-email?token={token}"
+    return _send_simple(
+        to_email, "Verify your AgencyDesk email", "Verify your email address",
+        "One quick step to finish setting up your account.",
+        "Verify email", link,
+    )

@@ -111,6 +111,20 @@ class Agency(Base):
     name = Column(String, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    # Billing - a real Stripe integration when STRIPE_SECRET_KEY is
+    # configured (see billing_service.py), same "works with zero setup, does
+    # more with real credentials" pattern as the email service.
+    plan = Column(String, nullable=False, default="free")  # free | pro | enterprise
+    seat_limit = Column(Integer, nullable=False, default=3)  # free tier default
+    stripe_customer_id = Column(String, nullable=True)
+    stripe_subscription_id = Column(String, nullable=True)
+    subscription_status = Column(String, nullable=True)  # active | past_due | canceled | ...
+
+    # Platform-operator control, entirely separate from anything an
+    # agency_admin can touch - only a superadmin can suspend/unsuspend.
+    suspended = Column(Boolean, nullable=False, default=False)
+    suspended_reason = Column(String, nullable=True)
+
     # A unique (id, id-again) style column pair isn't needed here since Agency
     # IS the tenant. Children reference (agency_id) which references this PK.
 
@@ -126,6 +140,29 @@ class User(Base):
     hashed_password = Column(String, nullable=False)
     name = Column(String, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # Platform-level flag, independent of any agency - the SaaS operator's
+    # own staff, not to be confused with agency_admin (which is scoped to
+    # one tenant). Never settable via any public API - only ever flipped by
+    # a trusted operator script (see backend/make_superadmin.py).
+    is_superadmin = Column(Boolean, nullable=False, default=False)
+
+    email_verified_at = Column(DateTime(timezone=True), nullable=True)
+    tos_accepted_at = Column(DateTime(timezone=True), nullable=True)
+    tos_version = Column(String, nullable=True)
+
+    # TOTP-based 2FA (Google Authenticator / Authy compatible).
+    totp_secret = Column(String, nullable=True)
+    totp_enabled = Column(Boolean, nullable=False, default=False)
+
+    # Account deletion ("right to be forgotten"): rather than hard-deleting
+    # the row (which would break FK integrity with every comment/time entry/
+    # file this person ever touched), a deleted account is anonymized in
+    # place - real name/email overwritten, password made unusable, deleted_at
+    # stamped. Historical records they authored keep referring to a real
+    # (now-anonymous) row instead of dangling or requiring nullable FKs
+    # everywhere.
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
 
     agency_memberships = relationship("AgencyMembership", back_populates="user")
     client_memberships = relationship("ClientMembership", back_populates="user")
@@ -512,4 +549,19 @@ class TeamMessage(Base):
     agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
     author_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
     body = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuthToken(Base):
+    """One-time tokens for password reset and email verification - same
+    shape, different purpose, so one table instead of two near-identical
+    ones. Always single-use (used_at stamped the moment it's consumed) and
+    time-limited."""
+    __tablename__ = "auth_tokens"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    purpose = Column(String, nullable=False)  # password_reset | email_verify
+    token = Column(String, nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

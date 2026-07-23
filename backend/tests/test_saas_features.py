@@ -1,0 +1,280 @@
+"""Sellable-SaaS features: self-serve signup, password reset, email
+verification, 2FA, platform-level superadmin, billing seat limits, and
+GDPR-style account export/deletion."""
+import pyotp
+
+from .conftest import (
+    client, auth_headers, login_and_select,
+    make_agency, make_user, make_agency_membership, make_client_company, make_project, db,
+)
+from app import models
+
+
+def test_self_serve_signup_creates_agency_and_first_admin():
+    r = client.post("/signup", json={
+        "agency_name": "Brand New Agency", "name": "Founder", "email": "founder@newagency.dev",
+        "password": "password123", "accepted_tos": True,
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["agency_name"] == "Brand New Agency"
+
+    d = db()
+    membership = (
+        d.query(models.AgencyMembership)
+        .join(models.User, models.AgencyMembership.user_id == models.User.id)
+        .filter(models.User.email == "founder@newagency.dev")
+        .first()
+    )
+    assert membership.role == models.AgencyRole.agency_admin
+    d.close()
+
+
+def test_signup_requires_accepting_tos():
+    r = client.post("/signup", json={
+        "agency_name": "No ToS Agency", "name": "Founder", "email": "notos@newagency.dev",
+        "password": "password123", "accepted_tos": False,
+    })
+    assert r.status_code == 400
+
+
+def test_signup_rejects_duplicate_email():
+    client.post("/signup", json={
+        "agency_name": "First", "name": "A", "email": "dupe@newagency.dev",
+        "password": "password123", "accepted_tos": True,
+    })
+    r = client.post("/signup", json={
+        "agency_name": "Second", "name": "B", "email": "dupe@newagency.dev",
+        "password": "password123", "accepted_tos": True,
+    })
+    assert r.status_code == 409
+
+
+def test_forgot_password_always_returns_generic_response():
+    r1 = client.post("/auth/forgot-password", json={"email": "nonexistent@nowhere.dev"})
+    r2 = client.post("/auth/forgot-password", json={"email": "admin@resettest.dev"})
+    assert r1.status_code == 200 and r2.status_code == 200
+    assert r1.json() == r2.json()
+
+
+def test_password_reset_flow_end_to_end():
+    make_user("reset@resettest.dev")
+    client.post("/auth/forgot-password", json={"email": "reset@resettest.dev"})
+
+    d = db()
+    token_row = d.query(models.AuthToken).filter(
+        models.AuthToken.purpose == "password_reset"
+    ).order_by(models.AuthToken.created_at.desc()).first()
+    token = token_row.token
+    d.close()
+
+    r = client.post("/auth/reset-password", json={"token": token, "new_password": "brand-new-password"})
+    assert r.status_code == 200
+
+    r = client.post("/auth/login", json={"email": "reset@resettest.dev", "password": "brand-new-password"})
+    assert r.status_code == 200
+    r = client.post("/auth/login", json={"email": "reset@resettest.dev", "password": "password123"})
+    assert r.status_code == 401
+
+    r = client.post("/auth/reset-password", json={"token": token, "new_password": "another-one"})
+    assert r.status_code == 400
+
+
+def test_email_verification_flow():
+    r = client.post("/signup", json={
+        "agency_name": "Verify Agency", "name": "Founder", "email": "verifyme@newagency.dev",
+        "password": "password123", "accepted_tos": True,
+    })
+    login_token = r.json()["login_token"]
+
+    d = db()
+    user = d.query(models.User).filter(models.User.email == "verifyme@newagency.dev").first()
+    assert user.email_verified_at is None
+    token_row = d.query(models.AuthToken).filter(
+        models.AuthToken.user_id == user.id, models.AuthToken.purpose == "email_verify"
+    ).first()
+    token = token_row.token
+    d.close()
+
+    r = client.post("/auth/verify-email", json={"token": token})
+    assert r.status_code == 200
+
+    d = db()
+    user = d.query(models.User).filter(models.User.email == "verifyme@newagency.dev").first()
+    assert user.email_verified_at is not None
+    d.close()
+
+    r = client.post("/auth/resend-verification", headers=auth_headers(login_token))
+    assert r.status_code == 200
+    assert r.json()["status"] == "already verified"
+
+
+def test_2fa_setup_enable_and_login_challenge():
+    agency = make_agency("2FA Agency")
+    admin = make_user("admin@2fatest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    session_token = login_and_select("admin@2fatest.dev", agency)
+
+    r = client.post("/auth/2fa/setup", headers=auth_headers(session_token))
+    assert r.status_code == 200
+    secret = r.json()["secret"]
+
+    code = pyotp.TOTP(secret).now()
+    r = client.post("/auth/2fa/enable", json={"code": code}, headers=auth_headers(session_token))
+    assert r.status_code == 200
+
+    r = client.post("/auth/login", json={"email": "admin@2fatest.dev", "password": "password123"})
+    assert r.status_code == 200
+    assert r.json()["mfa_required"] is True
+    mfa_token = r.json()["mfa_token"]
+
+    r = client.post("/auth/login/verify-2fa", json={"mfa_token": mfa_token, "code": "000000"})
+    assert r.status_code == 401
+
+    fresh_code = pyotp.TOTP(secret).now()
+    r = client.post("/auth/login/verify-2fa", json={"mfa_token": mfa_token, "code": fresh_code})
+    assert r.status_code == 200
+    assert len(r.json()["contexts"]) == 1
+
+
+def test_2fa_disable_requires_correct_code():
+    agency = make_agency("2FA Agency 2")
+    admin = make_user("admin@2fatest2.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    session_token = login_and_select("admin@2fatest2.dev", agency)
+
+    secret = client.post("/auth/2fa/setup", headers=auth_headers(session_token)).json()["secret"]
+    client.post("/auth/2fa/enable", json={"code": pyotp.TOTP(secret).now()}, headers=auth_headers(session_token))
+
+    r = client.post("/auth/2fa/disable", json={"code": "000000"}, headers=auth_headers(session_token))
+    assert r.status_code == 400
+
+    r = client.post("/auth/2fa/disable", json={"code": pyotp.TOTP(secret).now()}, headers=auth_headers(session_token))
+    assert r.status_code == 200
+
+
+def test_non_superadmin_cannot_reach_platform_endpoints():
+    agency = make_agency("Regular Agency")
+    admin = make_user("admin@notplatform.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    session_token = login_and_select("admin@notplatform.dev", agency)
+
+    r = client.get("/platform/agencies", headers=auth_headers(session_token))
+    assert r.status_code == 401
+
+
+def test_superadmin_can_list_and_suspend_agencies():
+    agency = make_agency("Suspendable Agency")
+    admin = make_user("admin@suspendtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+
+    operator = make_user("operator@platform.dev")
+    d = db()
+    d.query(models.User).filter(models.User.id == operator).update({"is_superadmin": True})
+    d.commit()
+    d.close()
+
+    r = client.post("/auth/login", json={"email": "operator@platform.dev", "password": "password123"})
+    login_token = r.json()["login_token"]
+    r = client.post("/platform/session", headers=auth_headers(login_token))
+    assert r.status_code == 200
+    platform_token = r.json()["platform_token"]
+
+    r = client.get("/platform/agencies", headers=auth_headers(platform_token))
+    assert r.status_code == 200
+    assert any(a["id"] == agency for a in r.json())
+
+    r = client.post(f"/platform/agencies/{agency}/suspend", json={"reason": "non-payment"},
+                     headers=auth_headers(platform_token))
+    assert r.status_code == 200
+
+    admin_login = client.post("/auth/login", json={"email": "admin@suspendtest.dev", "password": "password123"})
+    assert admin_login.json()["contexts"] == []
+
+    r = client.get("/platform/stats", headers=auth_headers(platform_token))
+    assert r.status_code == 200
+    assert r.json()["suspended_agencies"] >= 1
+
+
+def test_regular_admin_cannot_get_a_platform_token():
+    agency = make_agency("Not Superadmin Agency")
+    admin = make_user("admin@notsuper.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+
+    r = client.post("/auth/login", json={"email": "admin@notsuper.dev", "password": "password123"})
+    login_token = r.json()["login_token"]
+    r = client.post("/platform/session", headers=auth_headers(login_token))
+    assert r.status_code == 403
+
+
+def test_free_plan_seat_limit_blocks_further_invites():
+    agency = make_agency("Small Agency")
+    admin = make_user("admin@seattest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    d = db()
+    d.query(models.Agency).filter(models.Agency.id == agency).update({"seat_limit": 1})
+    d.commit()
+    d.close()
+
+    admin_token = login_and_select("admin@seattest.dev", agency)
+    r = client.post("/invites", json={"email": "toomany@seattest.dev", "role": "agency_member"},
+                     headers=auth_headers(admin_token))
+    assert r.status_code == 402
+
+
+def test_billing_status_reports_plan_and_seats():
+    agency = make_agency("Billing Agency")
+    admin = make_user("admin@billingtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    admin_token = login_and_select("admin@billingtest.dev", agency)
+
+    r = client.get("/billing/status", headers=auth_headers(admin_token))
+    assert r.status_code == 200
+    assert r.json()["plan"] == "free"
+    assert r.json()["seats_used"] == 1
+    assert r.json()["billing_configured"] is False
+
+
+def test_checkout_returns_not_implemented_without_stripe_configured():
+    agency = make_agency("Checkout Agency")
+    admin = make_user("admin@checkouttest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    admin_token = login_and_select("admin@checkouttest.dev", agency)
+
+    r = client.post("/billing/checkout", json={"plan": "pro"}, headers=auth_headers(admin_token))
+    assert r.status_code == 501
+
+
+def test_export_returns_only_my_own_data():
+    agency = make_agency("Export Agency")
+    admin = make_user("admin@exporttest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    admin_token = login_and_select("admin@exporttest.dev", agency)
+
+    r = client.get("/account/export", headers=auth_headers(admin_token))
+    assert r.status_code == 200
+    assert r.json()["profile"]["email"] == "admin@exporttest.dev"
+
+
+def test_account_deletion_scrubs_pii_and_blocks_future_login():
+    agency = make_agency("Delete Agency")
+    admin = make_user("admin@deletetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    session_token = login_and_select("admin@deletetest.dev", agency)
+
+    r = client.post("/account/delete", json={"password": "wrong-password"}, headers=auth_headers(session_token))
+    assert r.status_code == 401
+
+    r = client.post("/account/delete", json={"password": "password123"}, headers=auth_headers(session_token))
+    assert r.status_code == 200
+
+    r = client.post("/auth/login", json={"email": "admin@deletetest.dev", "password": "password123"})
+    assert r.status_code == 401
+
+    d = db()
+    user = d.query(models.User).get(admin)
+    assert user.name == "Deleted User"
+    assert user.deleted_at is not None
+    membership = d.query(models.AgencyMembership).filter(models.AgencyMembership.user_id == admin).first()
+    assert membership.status == models.MembershipStatus.removed
+    d.close()

@@ -61,5 +61,20 @@ def decode_token(token: str) -> Optional[dict]:
         return None
 
 
+def create_platform_token(user_id: str) -> str:
+    payload = {
+        "type": "platform",
+        "sub": user_id,
+        "exp": time.time() + SESSION_TOKEN_TTL_SECONDS,
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
 def new_invite_token() -> str:
+    return uuid.uuid4().hex
+
+
+def new_secure_token() -> str:
+    """Same shape as an invite token - a random, unguessable, single-use
+    string - used for password reset and email verification links."""
     return uuid.uuid4().hex

@@ -13,3 +13,5 @@ python-dotenv==1.0.1
 pytest==8.3.3
 httpx==0.27.2
 email-validator
+pyotp==2.9.0
+stripe==10.12.0

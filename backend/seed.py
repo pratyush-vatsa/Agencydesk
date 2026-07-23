@@ -167,6 +167,11 @@ import uuid as _uuid
 db.add(models.Invite(agency_id=pixel.id, email="new-designer@pixelco.dev", role=models.InviteRole.agency_member,
                       token=_uuid.uuid4().hex, invited_by_user_id=pixel_admin.id))
 
+# A platform superadmin, purely for local testing of /platform endpoints -
+# there's no API to grant this in a real deployment (see make_superadmin.py).
+superadmin = make_user("operator@agencydesk.dev", "Platform Operator")
+db.query(models.User).filter(models.User.id == superadmin.id).update({"is_superadmin": True})
+
 db.commit()
 
 print("Seeded successfully.")
@@ -177,4 +182,5 @@ Login accounts (password: {PASSWORD}):
   Northwind      admin  -> admin@northwind.dev
   Northwind      member -> dev@northwind.dev
   Shared contact (client_user in BOTH agencies) -> jordan@sharedcontact.dev
+  Platform superadmin (POST /platform/session) -> operator@agencydesk.dev
 """)

@@ -1,8 +1,8 @@
-"""expanded notifications, standby status, time entry edits, client details, team chat
+"""self-serve signup, password reset, email verification, 2fa, billing, platform admin, account deletion
 
-Revision ID: 920bd5a0f6c3
+Revision ID: 63b1b8b7020a
 Revises: 
-Create Date: 2026-07-23 12:13:53.619728
+Create Date: 2026-07-23 22:52:54.845918
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '920bd5a0f6c3'
+revision: str = '63b1b8b7020a'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -24,6 +24,13 @@ def upgrade() -> None:
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('name', sa.String(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('plan', sa.String(), nullable=False),
+    sa.Column('seat_limit', sa.Integer(), nullable=False),
+    sa.Column('stripe_customer_id', sa.String(), nullable=True),
+    sa.Column('stripe_subscription_id', sa.String(), nullable=True),
+    sa.Column('subscription_status', sa.String(), nullable=True),
+    sa.Column('suspended', sa.Boolean(), nullable=False),
+    sa.Column('suspended_reason', sa.String(), nullable=True),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('users',
@@ -32,6 +39,13 @@ def upgrade() -> None:
     sa.Column('hashed_password', sa.String(), nullable=False),
     sa.Column('name', sa.String(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('is_superadmin', sa.Boolean(), nullable=False),
+    sa.Column('email_verified_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('tos_accepted_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('tos_version', sa.String(), nullable=True),
+    sa.Column('totp_secret', sa.String(), nullable=True),
+    sa.Column('totp_enabled', sa.Boolean(), nullable=False),
+    sa.Column('deleted_at', sa.DateTime(timezone=True), nullable=True),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_index(op.f('ix_users_email'), 'users', ['email'], unique=True)
@@ -47,6 +61,18 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('user_id', 'agency_id', name='uq_agency_membership_user_agency')
     )
+    op.create_table('auth_tokens',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('purpose', sa.String(), nullable=False),
+    sa.Column('token', sa.String(), nullable=False),
+    sa.Column('expires_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('used_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_index(op.f('ix_auth_tokens_token'), 'auth_tokens', ['token'], unique=True)
     op.create_table('clients',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -309,6 +335,8 @@ def downgrade() -> None:
     op.drop_table('notifications')
     op.drop_table('intake_forms')
     op.drop_table('clients')
+    op.drop_index(op.f('ix_auth_tokens_token'), table_name='auth_tokens')
+    op.drop_table('auth_tokens')
     op.drop_table('agency_memberships')
     op.drop_index(op.f('ix_users_email'), table_name='users')
     op.drop_table('users')

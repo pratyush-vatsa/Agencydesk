@@ -89,6 +89,26 @@ def require_client(session: SessionContext = Depends(get_session)) -> SessionCon
     return session
 
 
+def get_platform_user_id(
+    creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> str:
+    """
+    Superadmin auth is deliberately a separate token type from agency
+    session tokens - a superadmin isn't "in" any tenant, so there's no
+    agency_id to bake into a normal SessionContext. Getting a platform
+    token requires a second explicit step (POST /platform/session) even
+    after a normal login, re-verified against user.is_superadmin at that
+    moment - the same "don't trust what an earlier step claimed" pattern
+    select-context already uses for agency/client context.
+    """
+    if creds is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing token")
+    payload = decode_token(creds.credentials)
+    if not payload or payload.get("type") != "platform":
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired platform session")
+    return payload["sub"]
+
+
 def assignable_project_ids(db: Session, session: SessionContext):
     """Project ids an agency_member may act on (admins bypass this entirely)."""
     rows = (

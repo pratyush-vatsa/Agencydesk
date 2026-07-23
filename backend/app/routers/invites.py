@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -33,6 +34,24 @@ def create_or_resend_invite(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "client_id required for client_user invites")
 
     agency = db.query(models.Agency).get(session.agency_id)
+
+    if body.role in ("agency_admin", "agency_member"):
+        # Client contacts don't count toward seats - only staff do. Checked
+        # here (invite time) rather than at accept time, so an admin finds
+        # out immediately rather than after the invitee has already gone
+        # through the whole signup flow.
+        seats_used = (
+            db.query(func.count(models.AgencyMembership.id))
+            .filter(models.AgencyMembership.agency_id == session.agency_id,
+                    models.AgencyMembership.status != models.MembershipStatus.removed)
+            .scalar()
+        )
+        if seats_used >= agency.seat_limit:
+            raise HTTPException(
+                status.HTTP_402_PAYMENT_REQUIRED,
+                f"Your {agency.plan} plan is limited to {agency.seat_limit} seats "
+                f"({seats_used} in use). Upgrade your plan to invite more team members.",
+            )
 
     # "Resending an invite shouldn't duplicate it": look for an existing
     # PENDING invite for this exact (agency, email, role, client) slot first.

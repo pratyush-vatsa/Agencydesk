@@ -1,53 +1,114 @@
+import time
+from datetime import datetime, timezone, timedelta
+
+import pyotp
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, EmailStr
+from jose import jwt
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
-from ..auth import verify_password, create_login_token, create_session_token
+from ..auth import (
+    verify_password, hash_password, create_login_token, create_session_token,
+    new_secure_token, SECRET_KEY, ALGORITHM,
+)
 from ..deps import get_login_user_id, get_session, SessionContext
+from ..email_service import send_password_reset_email, send_verification_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+PASSWORD_RESET_TTL_HOURS = 1
+EMAIL_VERIFY_TTL_HOURS = 24
+MFA_PENDING_TTL_SECONDS = 5 * 60
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str
+
+
+class Verify2FARequest(BaseModel):
+    mfa_token: str
+    code: str
+
+
+class Enable2FARequest(BaseModel):
+    code: str
 
 
 def _build_contexts(db: Session, user: models.User) -> list[schemas.ContextOut]:
     contexts = []
     for m in user.agency_memberships:
-        # Standby is a deliberate "still has a login, unassigned from
-        # everything" state - only a full "removed" blocks access entirely.
         if m.status == models.MembershipStatus.removed:
             continue
         agency = db.query(models.Agency).get(m.agency_id)
+        if agency.suspended:
+            continue
         contexts.append(schemas.ContextOut(
             kind="agency", agency_id=m.agency_id, agency_name=agency.name, role=m.role.value,
         ))
     for m in user.client_memberships:
         if m.status != models.MembershipStatus.active:
             continue
+        agency = db.query(models.Agency).get(m.agency_id)
+        if agency.suspended:
+            continue
         client = db.query(models.Client).get(m.client_id)
         contexts.append(schemas.ContextOut(
-            kind="client", agency_id=m.agency_id, agency_name=db.query(models.Agency).get(m.agency_id).name,
+            kind="client", agency_id=m.agency_id, agency_name=agency.name,
             role="client_user", client_id=m.client_id, client_name=client.name,
         ))
     return contexts
 
 
-@router.post("/login", response_model=schemas.LoginResponse)
+def _create_mfa_pending_token(user_id: str) -> str:
+    payload = {"type": "mfa_pending", "sub": user_id, "exp": time.time() + MFA_PENDING_TTL_SECONDS}
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
+@router.post("/login")
 def login(body: schemas.LoginRequest, db: Session = Depends(get_db)):
     user = db.query(models.User).filter(models.User.email == body.email).first()
-    if not user or not verify_password(body.password, user.hashed_password):
+    if not user or user.deleted_at or not verify_password(body.password, user.hashed_password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
+
+    if user.totp_enabled:
+        return {"mfa_required": True, "mfa_token": _create_mfa_pending_token(user.id)}
+
+    return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=_build_contexts(db, user))
+
+
+@router.post("/login/verify-2fa", response_model=schemas.LoginResponse)
+def verify_2fa(body: Verify2FARequest, db: Session = Depends(get_db)):
+    try:
+        payload = jwt.decode(body.mfa_token, SECRET_KEY, algorithms=[ALGORITHM])
+    except Exception:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired 2FA challenge")
+    if payload.get("type") != "mfa_pending":
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired 2FA challenge")
+
+    user = db.query(models.User).get(payload["sub"])
+    if not user or not user.totp_enabled:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired 2FA challenge")
+
+    totp = pyotp.TOTP(user.totp_secret)
+    if not totp.verify(body.code, valid_window=1):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect authentication code")
 
     return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=_build_contexts(db, user))
 
 
 @router.get("/contexts", response_model=schemas.LoginResponse)
 def get_contexts(user_id: str = Depends(get_login_user_id), db: Session = Depends(get_db)):
-    """
-    Lets a caller who already holds a valid login token (e.g. right after
-    accepting an invite) re-fetch the context list without re-entering a
-    password - used to drop someone straight into the app post-acceptance
-    instead of bouncing them back to a login screen.
-    """
     user = db.query(models.User).get(user_id)
     if not user:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
@@ -60,16 +121,11 @@ def select_context(
     user_id: str = Depends(get_login_user_id),
     db: Session = Depends(get_db),
 ):
-    """
-    Turn a verified identity + one *chosen, membership-verified* context into
-    a scoped session token. We re-check membership server-side here rather
-    than trusting the login response the client echoes back - the client
-    could in principle send any agency_id/client_id it wants, so this
-    endpoint is the actual gate.
-    """
     agency = db.query(models.Agency).get(body.agency_id)
     if not agency:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Agency not found")
+    if agency.suspended:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This agency's access is currently suspended")
     user = db.query(models.User).get(user_id)
 
     if body.kind == "agency":
@@ -115,20 +171,11 @@ def select_context(
 
 @router.post("/refresh-session", response_model=schemas.SessionResponse)
 def refresh_session(session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
-    """
-    A session token bakes in the role at the moment it was issued - if an
-    admin promotes/demotes someone, or puts them on standby/removes them,
-    that change sits inert in their browser until they get a NEW token.
-    The frontend calls this quietly and periodically so a role/status
-    change an admin makes elsewhere takes effect for that person within a
-    short window, without ever requiring a manual logout and back in.
-
-    If the underlying membership no longer permits this session at all
-    (fully removed), this returns 401 so the frontend can force a clean
-    logout rather than silently keep using a session that's actually dead.
-    """
     agency = db.query(models.Agency).get(session.agency_id)
     user = db.query(models.User).get(session.user_id)
+
+    if not agency or agency.suspended or not user or user.deleted_at:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This access has been revoked")
 
     if session.role == "client_user":
         m = (
@@ -159,3 +206,110 @@ def refresh_session(session: SessionContext = Depends(get_session), db: Session 
     token = create_session_token(user_id=session.user_id, agency_id=agency.id, role=m.role.value, name=user.name)
     return schemas.SessionResponse(access_token=token, role=m.role.value, agency_id=agency.id,
                                     agency_name=agency.name, name=user.name, user_id=session.user_id)
+
+
+# ---- password reset ----
+
+@router.post("/forgot-password")
+def forgot_password(body: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    user = db.query(models.User).filter(models.User.email == body.email, models.User.deleted_at.is_(None)).first()
+    if user:
+        token = new_secure_token()
+        db.add(models.AuthToken(
+            user_id=user.id, purpose="password_reset", token=token,
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=PASSWORD_RESET_TTL_HOURS),
+        ))
+        db.commit()
+        send_password_reset_email(to_email=user.email, token=token)
+    return {"status": "if that email has an account, a reset link has been sent"}
+
+
+@router.post("/reset-password")
+def reset_password(body: ResetPasswordRequest, db: Session = Depends(get_db)):
+    row = (
+        db.query(models.AuthToken)
+        .filter(models.AuthToken.token == body.token, models.AuthToken.purpose == "password_reset")
+        .first()
+    )
+    if not row or row.used_at or row.expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This reset link is invalid or has expired")
+
+    user = db.query(models.User).get(row.user_id)
+    user.hashed_password = hash_password(body.new_password)
+    row.used_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"status": "password reset"}
+
+
+# ---- email verification ----
+
+@router.post("/verify-email")
+def verify_email(body: VerifyEmailRequest, db: Session = Depends(get_db)):
+    row = (
+        db.query(models.AuthToken)
+        .filter(models.AuthToken.token == body.token, models.AuthToken.purpose == "email_verify")
+        .first()
+    )
+    if not row or row.used_at or row.expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This verification link is invalid or has expired")
+
+    user = db.query(models.User).get(row.user_id)
+    user.email_verified_at = datetime.now(timezone.utc)
+    row.used_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"status": "email verified"}
+
+
+@router.post("/resend-verification")
+def resend_verification(user_id: str = Depends(get_login_user_id), db: Session = Depends(get_db)):
+    user = db.query(models.User).get(user_id)
+    if not user:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    if user.email_verified_at:
+        return {"status": "already verified"}
+
+    token = new_secure_token()
+    db.add(models.AuthToken(
+        user_id=user.id, purpose="email_verify", token=token,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=EMAIL_VERIFY_TTL_HOURS),
+    ))
+    db.commit()
+    sent = send_verification_email(to_email=user.email, token=token)
+    return {"status": "sent" if sent else "email not configured - check server logs for the link"}
+
+
+# ---- 2FA (TOTP) ----
+
+@router.post("/2fa/setup")
+def setup_2fa(user_id: str = Depends(get_login_user_id), db: Session = Depends(get_db)):
+    user = db.query(models.User).get(user_id)
+    secret = pyotp.random_base32()
+    user.totp_secret = secret
+    db.commit()
+    uri = pyotp.totp.TOTP(secret).provisioning_uri(name=user.email, issuer_name="AgencyDesk")
+    return {"secret": secret, "provisioning_uri": uri}
+
+
+@router.post("/2fa/enable")
+def enable_2fa(body: Enable2FARequest, user_id: str = Depends(get_login_user_id), db: Session = Depends(get_db)):
+    user = db.query(models.User).get(user_id)
+    if not user.totp_secret:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Call /auth/2fa/setup first")
+    if not pyotp.TOTP(user.totp_secret).verify(body.code, valid_window=1):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Incorrect code")
+    user.totp_enabled = True
+    db.commit()
+    return {"status": "2fa enabled"}
+
+
+@router.post("/2fa/disable")
+def disable_2fa(body: Enable2FARequest, user_id: str = Depends(get_login_user_id), db: Session = Depends(get_db)):
+    user = db.query(models.User).get(user_id)
+    if not user.totp_enabled:
+        return {"status": "2fa already disabled"}
+    if not pyotp.TOTP(user.totp_secret).verify(body.code, valid_window=1):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Incorrect code")
+    user.totp_enabled = False
+    user.totp_secret = None
+    db.commit()
+    return {"status": "2fa disabled"}
