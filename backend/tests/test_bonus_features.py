@@ -170,3 +170,65 @@ def test_client_log_combines_system_events_and_chat_and_is_tenant_isolated():
     other_token = login_and_select("other@intaketest4.dev", agency, kind="client", client_id=other_client)
     r = client.get(f"/clients/{client_co}/log", headers=auth_headers(other_token))
     assert r.status_code == 404
+
+
+def test_client_log_threads_are_strictly_separated_per_conversation():
+    """Same guarantee as switching between contacts in a chat app: General,
+    'Website Redesign', and 'Logo Design' are fully independent threads -
+    nothing said in one shows up in another, in either direction."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@threadtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project_a = make_project(agency, client_co, name="Website Redesign")
+    project_b = make_project(agency, client_co, name="Logo Design")
+
+    admin_token = login_and_select("admin@threadtest.dev", agency)
+    client.post(f"/clients/{client_co}/log", json={"body": "General message"}, headers=auth_headers(admin_token))
+    client.post(f"/clients/{client_co}/log", json={"body": "About the website", "project_id": project_a},
+                headers=auth_headers(admin_token))
+    client.post(f"/clients/{client_co}/log", json={"body": "About the logo", "project_id": project_b},
+                headers=auth_headers(admin_token))
+
+    general = client.get(f"/clients/{client_co}/log", headers=auth_headers(admin_token)).json()
+    thread_a = client.get(f"/clients/{client_co}/log?project_id={project_a}", headers=auth_headers(admin_token)).json()
+    thread_b = client.get(f"/clients/{client_co}/log?project_id={project_b}", headers=auth_headers(admin_token)).json()
+
+    assert [e["body"] for e in general if e["type"] == "message"] == ["General message"]
+    assert [e["body"] for e in thread_a if e["type"] == "message"] == ["About the website"]
+    assert [e["body"] for e in thread_b if e["type"] == "message"] == ["About the logo"]
+
+
+def test_client_message_notification_names_the_conversation():
+    agency = make_agency("Agency")
+    admin = make_user("admin@convnotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co, name="Website Redesign")
+    contact = make_user("contact@convnotiftest.dev")
+    make_client_membership(contact, client_co, agency)
+
+    admin_token = login_and_select("admin@convnotiftest.dev", agency)
+    client.post(f"/clients/{client_co}/log", json={"body": "Hi", "project_id": project},
+                headers=auth_headers(admin_token))
+    client.post(f"/clients/{client_co}/log", json={"body": "General hi"}, headers=auth_headers(admin_token))
+
+    client_token = login_and_select("contact@convnotiftest.dev", agency, kind="client", client_id=client_co)
+    notifs = client.get("/notifications", headers=auth_headers(client_token)).json()
+    titles = [n["title"] for n in notifs]
+    assert any("Website Redesign" in t for t in titles)
+    assert any("General" in t for t in titles)
+
+
+def test_cannot_tag_a_client_message_with_a_foreign_project_id():
+    agency = make_agency("Agency")
+    admin = make_user("admin@foreignprojtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_a = make_client_company(agency, "Client A")
+    client_b = make_client_company(agency, "Client B")
+    project_b = make_project(agency, client_b, name="Client B's project")
+
+    admin_token = login_and_select("admin@foreignprojtest.dev", agency)
+    r = client.post(f"/clients/{client_a}/log", json={"body": "sneaky", "project_id": project_b},
+                     headers=auth_headers(admin_token))
+    assert r.status_code == 404

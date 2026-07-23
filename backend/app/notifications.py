@@ -300,14 +300,14 @@ def notify_member_put_on_standby(db: Session, *, agency_id: str, member_user_id:
 # ---- client / team messaging ----
 
 def notify_client_message(db: Session, *, agency_id: str, client_id: str, sender_is_client: bool,
-                           sender_name: str, actor_user_id: str, body_text: str = ""):
-    detail = {"actor": sender_name, "message": body_text[:140]}
+                           sender_name: str, actor_user_id: str, body_text: str = "",
+                           conversation_label: str = "General"):
+    detail = {"actor": sender_name, "message": body_text[:140], "conversation": conversation_label}
+    title = f"New message from {sender_name} ({conversation_label})"
     if sender_is_client:
-        notify_admins(db, agency_id=agency_id, title=f"New message from {sender_name}",
-                      exclude_user_id=actor_user_id, detail=detail)
+        notify_admins(db, agency_id=agency_id, title=title, exclude_user_id=actor_user_id, detail=detail)
     else:
         for uid in _client_contact_user_ids(db, client_id):
             if uid == actor_user_id:
                 continue
-            _create(db, agency_id=agency_id, user_id=uid, type="client_message",
-                    title=f"New message from {sender_name}", detail=detail)
+            _create(db, agency_id=agency_id, user_id=uid, type="client_message", title=title, detail=detail)

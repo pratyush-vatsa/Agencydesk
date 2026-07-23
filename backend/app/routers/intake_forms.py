@@ -397,11 +397,12 @@ def get_client_log(client_id: str, project_id: str = None,
         .outerjoin(models.User, models.ClientLogEntry.author_user_id == models.User.id)
         .filter(models.ClientLogEntry.client_id == client.id, models.ClientLogEntry.agency_id == session.agency_id)
     )
-    # General (project_id is null) messages always show; project-scoped ones
-    # only show when viewing that specific project's thread - this is what
-    # keeps different projects' conversations from blurring into one feed.
+    # Strict separation, same as switching between contacts in a chat app:
+    # each conversation option only ever shows what was said while THAT
+    # option was selected. General and each project are fully independent
+    # threads - nothing bleeds between them.
     if project_id:
-        q = q.filter((models.ClientLogEntry.project_id == project_id) | (models.ClientLogEntry.project_id.is_(None)))
+        q = q.filter(models.ClientLogEntry.project_id == project_id)
     else:
         q = q.filter(models.ClientLogEntry.project_id.is_(None))
     rows = q.order_by(models.ClientLogEntry.created_at).all()
@@ -424,6 +425,23 @@ def get_client_log(client_id: str, project_id: str = None,
 def post_client_log_message(client_id: str, body: ClientLogMessageIn,
                              session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
     client = _client_or_404(db, session, client_id)
+
+    conversation_label = "General"
+    if body.project_id:
+        # Never trust a client-supplied project_id at face value - confirm
+        # it's actually one of THIS client's projects in THIS agency before
+        # tagging the message with it, otherwise a message could end up
+        # scoped to a project it has no business being associated with.
+        project = (
+            db.query(models.Project)
+            .filter(models.Project.id == body.project_id, models.Project.agency_id == session.agency_id,
+                    models.Project.client_id == client.id)
+            .first()
+        )
+        if not project:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found for this client")
+        conversation_label = project.name
+
     entry = models.ClientLogEntry(agency_id=session.agency_id, client_id=client.id, type="message",
                                    author_user_id=session.user_id, body=body.body, project_id=body.project_id)
     db.add(entry)
@@ -432,6 +450,7 @@ def post_client_log_message(client_id: str, body: ClientLogMessageIn,
     user = db.query(models.User).get(session.user_id)
     notify_client_message(db, agency_id=session.agency_id, client_id=client.id,
                            sender_is_client=(session.role == "client_user"),
-                           sender_name=user.name, actor_user_id=session.user_id, body_text=body.body)
+                           sender_name=user.name, actor_user_id=session.user_id, body_text=body.body,
+                           conversation_label=conversation_label)
     db.commit()
     return {"status": "posted"}

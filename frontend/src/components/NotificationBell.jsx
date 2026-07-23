@@ -7,6 +7,7 @@ const DETAIL_LABELS = {
   actor: "By", task: "Task", project: "Project", comment: "Comment", file: "File",
   from: "From", to: "To", previous_assignee: "Previously assigned to", new_assignee: "Now assigned to",
   hours: "Hours", status: "Status", email: "Email", role: "Role", client: "Client", message: "Message",
+  conversation: "About",
 };
 
 function formatDetail(detail) {
