@@ -75,11 +75,27 @@ class AcceptInviteRequest(BaseModel):
 
 class ClientCreate(BaseModel):
     name: str
+    website: Optional[str] = None
+    contact_email: Optional[str] = None
+    contact_phone: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ClientUpdate(BaseModel):
+    name: Optional[str] = None
+    website: Optional[str] = None
+    contact_email: Optional[str] = None
+    contact_phone: Optional[str] = None
+    notes: Optional[str] = None
 
 
 class ClientOut(BaseModel):
     id: str
     name: str
+    website: Optional[str] = None
+    contact_email: Optional[str] = None
+    contact_phone: Optional[str] = None
+    notes: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -98,6 +114,7 @@ class ProjectOut(BaseModel):
     name: str
     description: Optional[str]
     client_id: str
+    client_name: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -189,13 +206,21 @@ class TimeEntryCreate(BaseModel):
     date: Optional[date] = None
 
 
+class TimeEntryUpdate(BaseModel):
+    duration_minutes: Optional[int] = None
+    note: Optional[str] = None
+    date: Optional[date] = None
+
+
 class TimeEntryOut(BaseModel):
     id: str
     task_id: str
     user_id: str
+    assignee_user_id_at_time: Optional[str] = None
     duration_minutes: int
     note: Optional[str]
     date: date
+    edited_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

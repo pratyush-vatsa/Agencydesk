@@ -8,7 +8,7 @@ from .. import models, schemas
 from ..database import get_db
 from ..deps import get_session, require_agency_staff, require_client, SessionContext
 from ..access import get_task_or_404, visible_file_query
-from ..notifications import notify_file_approval_changed
+from ..notifications import notify_file_approval_changed, notify_file_uploaded
 
 router = APIRouter(tags=["files"])
 
@@ -61,6 +61,12 @@ def upload_file(
     db.add(f)
     db.commit()
     db.refresh(f)
+    uploader = db.query(models.User).get(session.user_id)
+    task = db.query(models.Task).get(task_id)
+    project = db.query(models.Project).get(task.project_id)
+    notify_file_uploaded(db, agency_id=session.agency_id, uploader=uploader, task=task, project=project,
+                         filename=f.filename, visibility=f.visibility)
+    db.commit()
     return f
 
 
@@ -109,10 +115,12 @@ def set_file_approval(file_id: str, body: schemas.FileApprovalUpdate,
     f.approved_by_user_id = session.user_id
     db.commit()
     db.refresh(f)
+    reviewer = db.query(models.User).get(session.user_id)
     notify_file_approval_changed(
         db, agency_id=session.agency_id, uploader_user_id=f.uploaded_by_user_id,
         filename=f.filename, approval_status=f.approval_status.value,
         project_id=task.project_id, task_id=f.task_id,
+        assignee_user_id=task.assignee_user_id, reviewer_name=reviewer.name,
     )
     db.commit()
     return f

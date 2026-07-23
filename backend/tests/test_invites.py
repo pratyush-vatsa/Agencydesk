@@ -72,3 +72,35 @@ def test_accepting_invite_for_an_email_that_already_has_an_account_reuses_it():
     d.close()
     assert count == 1  # still just one identity
     assert memberships == 1  # only the new Agency B membership (they had none before)
+
+
+def test_accepting_invite_for_existing_account_with_wrong_password_is_rejected():
+    """The security fix: typing ANY password used to silently log you into
+    someone else's existing account if their email happened to match an
+    invite. Now it must be their real password, or it's rejected outright -
+    never a login."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@invitetest4.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+
+    existing_email = "target@invitetest4.dev"
+    make_user(existing_email)  # password is "password123" via the test helper
+
+    token = login_and_select("admin@invitetest4.dev", agency)
+    r = client.post("/invites", json={"email": existing_email, "role": "agency_member"},
+                     headers=auth_headers(token))
+    invite_token = r.json()["token"]
+
+    r = client.post("/invites/accept",
+                     json={"token": invite_token, "name": "Attacker", "password": "totally-wrong-password"})
+    assert r.status_code == 409
+    assert "sign in" in r.json()["detail"].lower()
+
+    # And no membership was granted from the failed attempt.
+    from .conftest import TestingSessionLocal
+    d = TestingSessionLocal()
+    memberships = d.query(models.AgencyMembership).join(
+        models.User, models.AgencyMembership.user_id == models.User.id
+    ).filter(models.User.email == existing_email).count()
+    d.close()
+    assert memberships == 0

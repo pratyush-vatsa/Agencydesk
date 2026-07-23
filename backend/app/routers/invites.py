@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
-from ..auth import new_invite_token, hash_password, create_login_token
+from ..auth import new_invite_token, hash_password, create_login_token, verify_password
 from ..deps import require_agency_admin, SessionContext
 from ..email_service import send_invite_email, is_email_configured
 from ..notifications import notify_invite_accepted, notify_client_account_created
@@ -113,10 +113,23 @@ def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_d
         raise HTTPException(status.HTTP_409_CONFLICT, "Invite already used or revoked")
 
     # Identity is global by email: reuse the existing User row if this email
-    # already has an account (e.g. accepting a second agency's invite),
-    # otherwise create one.
+    # already has an account (e.g. accepting a second agency's invite for
+    # someone who's already signed up elsewhere), otherwise create one.
+    #
+    # SECURITY: when reusing an existing account, the password they typed
+    # MUST match that account's real password - previously this branch
+    # skipped verification entirely and logged the caller into the existing
+    # account regardless of what they typed, which is a real account-takeover
+    # bug for anyone who could get a fresh invite link sent to that email.
     user = db.query(models.User).filter(models.User.email == invite.email).first()
-    if not user:
+    if user:
+        if not verify_password(body.password, user.hashed_password):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "An account with this email already exists. Please sign in instead - "
+                "this invite has been used to grant access, but your existing password still applies.",
+            )
+    else:
         user = models.User(email=invite.email, name=body.name,
                             hashed_password=hash_password(body.password))
         db.add(user)

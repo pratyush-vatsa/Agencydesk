@@ -139,7 +139,7 @@ export default function ClientsAndInvites() {
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <code style={{ fontSize: 11, background: "var(--slate-wash)", padding: "5px 8px", borderRadius: 6 }}>
-                /accept-invite?token={inv.token}
+                {window.location.origin}/accept-invite?token={inv.token}
               </code>
               <button className="btn secondary" onClick={() => resend(inv)}><RefreshCw size={13} /> Resend</button>
             </div>
@@ -148,8 +148,8 @@ export default function ClientsAndInvites() {
       </div>
       <p className="muted" style={{ marginTop: 10 }}>
         When SMTP is configured (see the backend README), invites are emailed automatically.
-        Otherwise, copy the link above and send it yourself, or open it in your own browser to
-        simulate the invited person accepting.
+        Otherwise, copy the full link shown above (it's a complete URL you can paste straight into
+        a browser or send however you like) to simulate the invited person accepting.
       </p>
       {activeClientLog && (
         <ClientLogPanel client={activeClientLog} onClose={() => setActiveClientLog(null)} />

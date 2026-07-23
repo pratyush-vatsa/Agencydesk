@@ -1,8 +1,8 @@
-"""reworked intake/project-request/client-log flow
+"""expanded notifications, standby status, time entry edits, client details, team chat
 
-Revision ID: 29dc3a312e9a
+Revision ID: 920bd5a0f6c3
 Revises: 
-Create Date: 2026-07-23 07:40:11.023045
+Create Date: 2026-07-23 12:13:53.619728
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '29dc3a312e9a'
+revision: str = '920bd5a0f6c3'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -40,7 +40,7 @@ def upgrade() -> None:
     sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('role', sa.Enum('agency_admin', 'agency_member', name='agencyrole'), nullable=False),
-    sa.Column('status', sa.Enum('active', 'removed', name='membershipstatus'), nullable=False),
+    sa.Column('status', sa.Enum('active', 'standby', 'removed', name='membershipstatus'), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
@@ -51,6 +51,10 @@ def upgrade() -> None:
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('name', sa.String(), nullable=False),
+    sa.Column('website', sa.String(), nullable=True),
+    sa.Column('contact_email', sa.String(), nullable=True),
+    sa.Column('contact_phone', sa.String(), nullable=True),
+    sa.Column('notes', sa.Text(), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
     sa.PrimaryKeyConstraint('id'),
@@ -79,15 +83,27 @@ def upgrade() -> None:
     sa.Column('body', sa.String(), nullable=True),
     sa.Column('project_id', sa.UUID(as_uuid=False), nullable=True),
     sa.Column('task_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('detail', sa.JSON(), nullable=True),
     sa.Column('read_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_table('team_messages',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('author_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('body', sa.Text(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
+    sa.ForeignKeyConstraint(['author_user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('client_log_entries',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('client_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('project_id', sa.UUID(as_uuid=False), nullable=True),
     sa.Column('type', sa.String(), nullable=False),
     sa.Column('author_user_id', sa.UUID(as_uuid=False), nullable=True),
     sa.Column('body', sa.Text(), nullable=True),
@@ -101,7 +117,7 @@ def upgrade() -> None:
     sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('client_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('status', sa.Enum('active', 'removed', name='membershipstatus'), nullable=False),
+    sa.Column('status', sa.Enum('active', 'standby', 'removed', name='membershipstatus'), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['client_id', 'agency_id'], ['clients.id', 'clients.agency_id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
@@ -258,10 +274,13 @@ def upgrade() -> None:
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('task_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('assignee_user_id_at_time', sa.UUID(as_uuid=False), nullable=True),
     sa.Column('duration_minutes', sa.Integer(), nullable=False),
     sa.Column('note', sa.Text(), nullable=True),
     sa.Column('date', sa.Date(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('edited_at', sa.DateTime(timezone=True), nullable=True),
+    sa.ForeignKeyConstraint(['assignee_user_id_at_time'], ['users.id'], ),
     sa.ForeignKeyConstraint(['task_id', 'agency_id'], ['tasks.id', 'tasks.agency_id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
@@ -286,6 +305,7 @@ def downgrade() -> None:
     op.drop_table('form_requests')
     op.drop_table('client_memberships')
     op.drop_table('client_log_entries')
+    op.drop_table('team_messages')
     op.drop_table('notifications')
     op.drop_table('intake_forms')
     op.drop_table('clients')

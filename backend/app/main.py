@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone, timedelta
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .routers import auth, invites, clients, projects, tasks, comments, files, time_entries, dashboard, team, notifications, intake_forms
+from .routers import auth, invites, clients, projects, tasks, comments, files, time_entries, dashboard, team, notifications, intake_forms, team_chat
 from .database import SessionLocal
 from . import models
 from .notifications import notify_task_due_tomorrow
@@ -31,6 +31,7 @@ app.include_router(dashboard.router)
 app.include_router(team.router)
 app.include_router(notifications.router)
 app.include_router(intake_forms.router)
+app.include_router(team_chat.router)
 
 
 def _send_due_tomorrow_reminders():

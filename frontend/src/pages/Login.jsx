@@ -91,7 +91,10 @@ export default function Login() {
               </button>
 
               <div className="seed-hint">
-                <div className="seed-hint-title">Seeded logins <span className="muted">(password: password123)</span></div>
+                <div className="seed-hint-title">Seeded logins</div>
+                <p className="muted" style={{ fontSize: 12, marginTop: -6, marginBottom: 8, textTransform: "none" }}>
+                  Password for all of them: <code>password123</code>
+                </p>
                 <ul>
                   <li><code>admin@pixelco.dev</code> — agency admin</li>
                   <li><code>dev@pixelco.dev</code> — agency member</li>

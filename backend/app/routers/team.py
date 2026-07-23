@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -6,6 +7,10 @@ from ..database import get_db
 from ..deps import require_agency_staff, require_agency_admin, SessionContext
 
 router = APIRouter(tags=["team"])
+
+
+class RoleChangeRequest(BaseModel):
+    role: str  # agency_admin | agency_member
 
 
 @router.get("/team/members")
@@ -43,6 +48,25 @@ def list_project_team(project_id: str, session: SessionContext = Depends(require
         .all()
     )
     return [{"user_id": u.id, "name": u.name, "email": u.email} for _, u in rows]
+
+
+@router.patch("/team/members/{user_id}/role")
+def change_member_role(user_id: str, body: RoleChangeRequest,
+                        session: SessionContext = Depends(require_agency_admin), db: Session = Depends(get_db)):
+    if body.role not in ("agency_admin", "agency_member"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "role must be agency_admin or agency_member")
+    membership = (
+        db.query(models.AgencyMembership)
+        .filter(models.AgencyMembership.user_id == user_id, models.AgencyMembership.agency_id == session.agency_id)
+        .first()
+    )
+    if not membership:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Membership not found")
+    if membership.user_id == session.user_id and body.role != "agency_admin":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "You can't demote yourself")
+    membership.role = models.AgencyRole(body.role)
+    db.commit()
+    return {"status": "updated", "role": membership.role.value}
 
 
 @router.get("/invites")

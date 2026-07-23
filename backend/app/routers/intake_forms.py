@@ -54,6 +54,7 @@ class SubmitFormRequest(BaseModel):
 
 class ClientLogMessageIn(BaseModel):
     body: str
+    project_id: str | None = None
 
 
 def _client_or_404(db: Session, session: SessionContext, client_id: str) -> models.Client:
@@ -388,22 +389,29 @@ def reject_project_request(request_id: str, session: SessionContext = Depends(re
 # ---- per-client activity log (structured "chat" + system events) ----
 
 @router.get("/clients/{client_id}/log")
-def get_client_log(client_id: str, session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
+def get_client_log(client_id: str, project_id: str = None,
+                    session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
     client = _client_or_404(db, session, client_id)
-    rows = (
+    q = (
         db.query(models.ClientLogEntry, models.User)
         .outerjoin(models.User, models.ClientLogEntry.author_user_id == models.User.id)
         .filter(models.ClientLogEntry.client_id == client.id, models.ClientLogEntry.agency_id == session.agency_id)
-        .order_by(models.ClientLogEntry.created_at)
-        .all()
     )
+    # General (project_id is null) messages always show; project-scoped ones
+    # only show when viewing that specific project's thread - this is what
+    # keeps different projects' conversations from blurring into one feed.
+    if project_id:
+        q = q.filter((models.ClientLogEntry.project_id == project_id) | (models.ClientLogEntry.project_id.is_(None)))
+    else:
+        q = q.filter(models.ClientLogEntry.project_id.is_(None))
+    rows = q.order_by(models.ClientLogEntry.created_at).all()
     client_contact_ids = {
         r[0] for r in db.query(models.ClientMembership.user_id)
         .filter(models.ClientMembership.client_id == client.id).all()
     }
     return [
         {
-            "id": entry.id, "type": entry.type, "body": entry.body,
+            "id": entry.id, "type": entry.type, "body": entry.body, "project_id": entry.project_id,
             "author_name": user.name if user else "System",
             "author_is_client": bool(user and user.id in client_contact_ids),
             "created_at": entry.created_at.isoformat(),
@@ -417,13 +425,13 @@ def post_client_log_message(client_id: str, body: ClientLogMessageIn,
                              session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
     client = _client_or_404(db, session, client_id)
     entry = models.ClientLogEntry(agency_id=session.agency_id, client_id=client.id, type="message",
-                                   author_user_id=session.user_id, body=body.body)
+                                   author_user_id=session.user_id, body=body.body, project_id=body.project_id)
     db.add(entry)
     db.commit()
 
     user = db.query(models.User).get(session.user_id)
     notify_client_message(db, agency_id=session.agency_id, client_id=client.id,
                            sender_is_client=(session.role == "client_user"),
-                           sender_name=user.name, actor_user_id=session.user_id)
+                           sender_name=user.name, actor_user_id=session.user_id, body_text=body.body)
     db.commit()
     return {"status": "posted"}

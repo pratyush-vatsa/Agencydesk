@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..deps import get_session, require_agency_staff, require_agency_admin, SessionContext, assignable_project_ids
-from ..notifications import notify_project_created
+from ..notifications import notify_project_created, notify_project_member_assigned
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -26,6 +26,15 @@ def _get_project_or_404(db: Session, session: SessionContext, project_id: str) -
     return project
 
 
+def _with_client_name(db: Session, project: models.Project) -> models.Project:
+    """Attaches client_name as a plain Python attribute (not a mapped column)
+    so ProjectOut's from_attributes picks it up - lets the projects list
+    show which client each project belongs to without a separate lookup."""
+    client = db.query(models.Client).get(project.client_id)
+    project.client_name = client.name if client else None
+    return project
+
+
 @router.get("", response_model=list[schemas.ProjectOut])
 def list_projects(session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
     q = db.query(models.Project).filter(models.Project.agency_id == session.agency_id)
@@ -37,7 +46,7 @@ def list_projects(session: SessionContext = Depends(get_session), db: Session = 
         q = q.filter(models.Project.id.in_(ids)) if ids else q.filter(False)
     # agency_admin: no extra filter, sees every project in their agency
 
-    return q.all()
+    return [_with_client_name(db, p) for p in q.all()]
 
 
 @router.post("", response_model=schemas.ProjectOut)
@@ -67,7 +76,7 @@ def get_project(project_id: str, session: SessionContext = Depends(get_session),
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
     if session.role == "agency_member" and project.id not in assignable_project_ids(db, session):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Not assigned to this project")
-    return project
+    return _with_client_name(db, project)
 
 
 @router.post("/{project_id}/assignments")
@@ -78,11 +87,14 @@ def assign_member(project_id: str, body: schemas.ProjectAssignmentCreate,
         db.query(models.AgencyMembership)
         .filter(models.AgencyMembership.user_id == body.user_id,
                 models.AgencyMembership.agency_id == session.agency_id,
-                models.AgencyMembership.status == models.MembershipStatus.active)
+                models.AgencyMembership.status.in_(
+                    [models.MembershipStatus.active, models.MembershipStatus.standby]))
         .first()
     )
     if not member:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "User is not an active member of this agency")
+    if member.status == models.MembershipStatus.standby:
+        member.status = models.MembershipStatus.active  # reassigning brings them off standby automatically
 
     exists = (
         db.query(models.ProjectAssignment)
@@ -94,6 +106,9 @@ def assign_member(project_id: str, body: schemas.ProjectAssignmentCreate,
         return {"status": "already assigned"}
 
     db.add(models.ProjectAssignment(agency_id=session.agency_id, project_id=project.id, user_id=body.user_id))
+    db.commit()
+    notify_project_member_assigned(db, agency_id=session.agency_id, project=project,
+                                    member_user_id=body.user_id, actor_user_id=session.user_id)
     db.commit()
     return {"status": "assigned"}
 
@@ -147,16 +162,30 @@ def unassign_member(project_id: str, user_id: str, session: SessionContext = Dep
 
 
 @router.delete("/agency-members/{user_id}")
-def remove_agency_member(user_id: str, session: SessionContext = Depends(require_agency_admin),
+def remove_agency_member(user_id: str, mode: str = "remove",
+                          session: SessionContext = Depends(require_agency_admin),
                           db: Session = Depends(get_db)):
     """
-    Removing someone from the agency entirely: deactivate their membership
-    (never hard-delete - history like authored comments/time entries must
-    keep referring to a real user), drop every project assignment, and clear
-    them as assignee on every task in this agency, each with an auditable
-    system comment. Same core policy as unassigning from a single project,
-    applied agency-wide.
+    Two distinct outcomes, both starting from the same unassign-everything
+    logic:
+
+    mode="standby" - they keep their login and agency membership, but are
+    unassigned from every project and cleared as assignee everywhere. They
+    can still sign in and see the agency shell, but since project visibility
+    for agency_members is entirely driven by assignments, they'll see an
+    empty workspace until an admin assigns them to something again (which
+    automatically flips them back to "active").
+
+    mode="remove" (default) - fully removed: membership is marked removed,
+    which blocks login into this agency entirely. We never hard-delete the
+    User row itself (comments/time entries/audit trail need to keep
+    referring to a real person), but in every practical sense - no login,
+    no access, nothing selectable - the account's access to this agency is
+    gone for good.
     """
+    if mode not in ("standby", "remove"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "mode must be 'standby' or 'remove'")
+
     membership = (
         db.query(models.AgencyMembership)
         .filter(models.AgencyMembership.user_id == user_id,
@@ -166,7 +195,7 @@ def remove_agency_member(user_id: str, session: SessionContext = Depends(require
     if not membership:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Membership not found")
 
-    membership.status = models.MembershipStatus.removed
+    membership.status = models.MembershipStatus.standby if mode == "standby" else models.MembershipStatus.removed
 
     db.query(models.ProjectAssignment).filter(
         models.ProjectAssignment.agency_id == session.agency_id,
@@ -179,16 +208,17 @@ def remove_agency_member(user_id: str, session: SessionContext = Depends(require
         .all()
     )
     removed_user = db.query(models.User).get(user_id)
+    verb = "put on standby" if mode == "standby" else "removed from the agency"
     for task in affected_tasks:
         task.assignee_user_id = None
         db.add(models.Comment(
             agency_id=session.agency_id,
             task_id=task.id,
             author_user_id=session.user_id,
-            body=f"Unassigned automatically: {removed_user.name} was removed from the agency.",
+            body=f"Unassigned automatically: {removed_user.name} was {verb}.",
             visibility=models.Visibility.internal,
             is_system=True,
         ))
 
     db.commit()
-    return {"status": "removed", "tasks_reopened": len(affected_tasks)}
+    return {"status": mode, "tasks_reopened": len(affected_tasks)}

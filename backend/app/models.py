@@ -97,7 +97,8 @@ class FileApproval(str, enum.Enum):
 
 class MembershipStatus(str, enum.Enum):
     active = "active"
-    removed = "removed"
+    standby = "standby"  # kept in the agency, unassigned from everything, can't act until reassigned
+    removed = "removed"  # fully removed - login revoked
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +155,10 @@ class Client(Base):
     id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
     agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
     name = Column(String, nullable=False)
+    website = Column(String, nullable=True)
+    contact_email = Column(String, nullable=True)
+    contact_phone = Column(String, nullable=True)
+    notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -276,11 +281,17 @@ class TimeEntry(Base):
     id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
     agency_id = Column(UUID(as_uuid=False), nullable=False)
     task_id = Column(UUID(as_uuid=False), nullable=False)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)  # who logged it
+    # Who the task was assigned to AT THE MOMENT this entry was logged - the
+    # assignee can change later, but this entry should still show who was
+    # actually on the hook for the work at the time, not whoever holds the
+    # task now.
+    assignee_user_id_at_time = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)
     duration_minutes = Column(Integer, nullable=False)
     note = Column(Text, nullable=True)
     date = Column(Date, nullable=False, default=date_type.today)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    edited_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         ForeignKeyConstraint(["task_id", "agency_id"], ["tasks.id", "tasks.agency_id"]),
@@ -420,11 +431,17 @@ class ClientLogEntry(Base):
     """The unified, ordered timeline for one client: system events (form
     sent/submitted, request accepted/rejected) and freeform chat messages
     between agency staff and the client, all in one place - 'more like
-    structured chats' than a plain comment thread."""
+    structured chats' than a plain comment thread.
+
+    project_id is nullable: a message can be general (about the client
+    relationship overall) or scoped to one specific project, so
+    conversations about different projects for the same client stay
+    separate threads rather than one giant mixed feed."""
     __tablename__ = "client_log_entries"
     id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
     agency_id = Column(UUID(as_uuid=False), nullable=False)
     client_id = Column(UUID(as_uuid=False), nullable=False)
+    project_id = Column(UUID(as_uuid=False), nullable=True)
     type = Column(String, nullable=False)  # message | form_sent | form_submitted | project_request_accepted | project_request_rejected
     author_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)  # null = system
     body = Column(Text, nullable=True)
@@ -476,5 +493,23 @@ class Notification(Base):
     body = Column(String, nullable=True)
     project_id = Column(UUID(as_uuid=False), nullable=True)
     task_id = Column(UUID(as_uuid=False), nullable=True)
+    # Extra structured context for the hover/detail view - e.g. who did the
+    # action, who the previous assignee was, etc. Keeps the one-line title
+    # short while still letting the UI show "assigned by X, previously held
+    # by Y" on hover instead of a generic "you were assigned a task".
+    detail = Column(JSON, nullable=True)
     read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class TeamMessage(Base):
+    """Agency-internal chat between staff - separate from anything
+    client-facing. A simple flat agency-wide channel (not per-project) is
+    enough for this scope; every active agency_admin/agency_member sees the
+    same stream."""
+    __tablename__ = "team_messages"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
+    author_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    body = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

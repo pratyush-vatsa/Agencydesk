@@ -12,7 +12,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 def _build_contexts(db: Session, user: models.User) -> list[schemas.ContextOut]:
     contexts = []
     for m in user.agency_memberships:
-        if m.status != models.MembershipStatus.active:
+        # Standby is a deliberate "still has a login, unassigned from
+        # everything" state - only a full "removed" blocks access entirely.
+        if m.status == models.MembershipStatus.removed:
             continue
         agency = db.query(models.Agency).get(m.agency_id)
         contexts.append(schemas.ContextOut(
@@ -76,7 +78,7 @@ def select_context(
             .filter(
                 models.AgencyMembership.user_id == user_id,
                 models.AgencyMembership.agency_id == body.agency_id,
-                models.AgencyMembership.status == models.MembershipStatus.active,
+                models.AgencyMembership.status != models.MembershipStatus.removed,
             )
             .first()
         )
