@@ -21,6 +21,7 @@ async function request(path, { method = "GET", body, token, formData } = {}) {
 export const api = {
   login: (email, password) => request("/auth/login", { method: "POST", body: { email, password } }),
   selectContext: (loginToken, body) => request("/auth/select-context", { method: "POST", token: loginToken, body }),
+  refreshSession: (token) => request("/auth/refresh-session", { method: "POST", token }),
 
   acceptInvite: (body) => request("/invites/accept", { method: "POST", body }),
   listContexts: (loginToken) => request("/auth/contexts", { token: loginToken }),

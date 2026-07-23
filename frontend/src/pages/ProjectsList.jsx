@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, FolderKanban, ClipboardList } from "lucide-react";
+import { Plus, FolderKanban, ClipboardList, MessageSquare } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -14,6 +14,7 @@ export default function ProjectsList() {
   const [pendingForms, setPendingForms] = useState([]);
   const [activeFormRequest, setActiveFormRequest] = useState(null);
   const [showLog, setShowLog] = useState(false);
+  const [messageProjectId, setMessageProjectId] = useState(null); // set when messaging about a specific project
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showNew, setShowNew] = useState(false);
@@ -122,8 +123,17 @@ export default function ProjectsList() {
             <div className="icon-badge"><FolderKanban size={20} /></div>
             <div>
               <div className="name">{p.name}</div>
+              {session.role !== "client_user" && p.client_name && (
+                <span className="pill" style={{ marginTop: 4, display: "inline-block" }}>{p.client_name}</span>
+              )}
               {p.description && <p className="muted" style={{ marginTop: 4 }}>{p.description}</p>}
             </div>
+            {session.role === "client_user" && (
+              <button className="btn secondary" style={{ alignSelf: "flex-start" }}
+                      onClick={(e) => { e.stopPropagation(); setMessageProjectId(p.id); }}>
+                <MessageSquare size={13} /> Message about this
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -141,6 +151,13 @@ export default function ProjectsList() {
       )}
       {showLog && (
         <ClientLogPanel client={{ id: session.client_id, name: session.client_name }} onClose={() => setShowLog(false)} />
+      )}
+      {messageProjectId && (
+        <ClientLogPanel
+          client={{ id: session.client_id, name: session.client_name }}
+          initialProjectId={messageProjectId}
+          onClose={() => setMessageProjectId(null)}
+        />
       )}
     </Shell>
   );

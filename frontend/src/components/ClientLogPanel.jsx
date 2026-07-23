@@ -10,21 +10,24 @@ const TYPE_LABELS = {
   project_request_rejected: "Project request rejected",
 };
 
-export default function ClientLogPanel({ client, onClose }) {
+export default function ClientLogPanel({ client, initialProjectId = "", onClose }) {
   const { session } = useAuth();
   const [log, setLog] = useState(null);
   const [projects, setProjects] = useState([]);
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(initialProjectId || "");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const isClientViewer = session.role === "client_user";
 
   async function loadProjects() {
-    if (isClientViewer) return;
     try {
-      const d = await api.getClientDetail(session.access_token, client.id);
-      setProjects(d.projects);
+      if (isClientViewer) {
+        setProjects(await api.listProjects(session.access_token));
+      } else {
+        const d = await api.getClientDetail(session.access_token, client.id);
+        setProjects(d.projects);
+      }
     } catch { /* non-critical */ }
   }
 
@@ -62,7 +65,7 @@ export default function ClientLogPanel({ client, onClose }) {
           <button className="btn secondary" onClick={onClose}>Close</button>
         </div>
 
-        {!isClientViewer && projects.length > 0 && (
+        {projects.length > 0 && (
           <div className="field" style={{ marginBottom: 8 }}>
             <label>Conversation</label>
             <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
@@ -74,13 +77,13 @@ export default function ClientLogPanel({ client, onClose }) {
         <p className="muted" style={{ marginBottom: 16 }}>
           {projectId
             ? "This thread is scoped to this project - it won't mix with conversations about other projects."
-            : "Every form sent, form submitted, and message with this client, in order."}
+            : "General conversation - not tied to any one project. Pick a project above to keep that discussion separate."}
         </p>
         {error && <div className="error-banner">{error}</div>}
 
         <div className="chat-thread" style={{ flex: 1, marginBottom: 16, maxHeight: "none" }}>
           {log === null && <p className="muted"><span className="spinner"></span>Loading...</p>}
-          {log?.length === 0 && <p className="muted">No activity yet.</p>}
+          {log?.length === 0 && <p className="muted">No activity yet in this thread.</p>}
           {log?.map((entry) => (
             entry.type === "message" ? (
               <div key={entry.id} className={`chat-row side-${entry.author_is_client ? (isClientViewer ? "right" : "left") : (isClientViewer ? "left" : "right")}`}>

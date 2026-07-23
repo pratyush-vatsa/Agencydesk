@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Plus, Users, UserMinus } from "lucide-react";
+import { Plus, Users, UserMinus, MessageSquare } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
 import TaskModal from "../components/TaskModal";
+import ClientLogPanel from "../components/ClientLogPanel";
 
 const STATUSES = ["todo", "in_progress", "in_review", "done"];
 const STATUS_LABELS = { todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done" };
@@ -23,6 +24,7 @@ export default function ProjectBoard() {
   const [showTeam, setShowTeam] = useState(false);
   const [form, setForm] = useState({ title: "", visibility: "internal", priority: "medium", due_date: "", assignee_user_id: "" });
   const [activeTaskId, setActiveTaskId] = useState(null);
+  const [showMessageClient, setShowMessageClient] = useState(false);
 
   const isAdmin = session.role === "agency_admin";
   const isStaff = session.role !== "client_user";
@@ -107,6 +109,7 @@ export default function ProjectBoard() {
         </div>
         <div style={{ display: "flex", gap: 10 }}>
           {isAdmin && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}><Users size={15} /> Team</button>}
+          {isStaff && <button className="btn secondary" onClick={() => setShowMessageClient(true)}><MessageSquare size={15} /> Message client</button>}
           {isStaff && <button className="btn" onClick={() => setShowNewTask((s) => !s)}><Plus size={15} /> New task</button>}
         </div>
       </div>
@@ -222,6 +225,13 @@ export default function ProjectBoard() {
 
       {activeTaskId && (
         <TaskModal taskId={activeTaskId} members={allMembers} onClose={() => { setActiveTaskId(null); load(); }} />
+      )}
+      {showMessageClient && (
+        <ClientLogPanel
+          client={{ id: project.client_id, name: project.client_name }}
+          initialProjectId={projectId}
+          onClose={() => setShowMessageClient(false)}
+        />
       )}
     </Shell>
   );

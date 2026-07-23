@@ -86,13 +86,13 @@ source venv/bin/activate
 DATABASE_URL=postgresql://postgres:postgres@localhost/agencydesk_test pytest tests/ -v
 ```
 
-27 tests, organized by the edge cases the assignment calls out:
+33 tests, organized by the edge cases the assignment calls out:
 
 - `test_tenant_isolation.py` — cross-tenant reads/writes always 404, never leak via list endpoints
 - `test_client_visibility.py` — internal content is blocked on every path (list, direct fetch, comments, files, dashboard aggregation), and client-authored comments can't be smuggled in as internal
 - `test_identity.py` — one email, two agencies, two different roles, one login
 - `test_invites.py` — resending an invite reuses the row instead of duplicating it; accepting the same invite twice is rejected the second time; accepting a second agency's invite reuses an existing identity
-- `test_member_removal.py` — unassigning/removing a team member auto-clears their task assignments with an audit trail, and a removed member loses access
+- `test_member_removal.py` — unassigning/removing a team member auto-clears their task assignments with an audit trail, a removed member loses access, standby keeps login while clearing assignments, role changes work and can't be used to self-demote, and a role/status change actually takes effect via session refresh (not just baked into a stale token)
 - `test_bonus_features.py` — notifications are generated correctly and never leak across agencies even for a person with staff access in two of them; the full send-form → client-submits → admin-reviews → project-created lifecycle, with tenant isolation on the project-request queue and the client activity log
 
 ## Troubleshooting
@@ -142,6 +142,77 @@ guessing an ID):**
    task counts and hours are smaller, because internal tasks/hours are
    excluded from the aggregation too, not just the task list.
 
+## Testing the invite flow
+
+There are two ways to test invites, and you don't need to choose - Option 1
+always works with zero setup; Option 2 is worth doing once so you can see a
+real email arrive.
+
+### Option 1: Paste the link directly (no setup needed)
+
+1. Sign in as an admin (`admin@pixelco.dev` / `password123`) and go to
+   **Clients & invites**.
+2. Send an invite to any email address you like - it doesn't need to be
+   real, since nothing gets sent unless SMTP is configured (see Option 2).
+3. The invite immediately appears under **Pending invites** with its full
+   URL shown right there, e.g.:
+   ```
+   http://localhost:5173/accept-invite?token=7568e7eae37145f3909099c487ae1c99
+   ```
+4. Copy that whole URL and paste it into your browser (a new tab, or an
+   incognito window if you want to simulate "a different person" while
+   staying logged in as the admin elsewhere).
+5. Fill in a name and password on the page that loads - this creates the
+   account for real, and drops you straight into the app as that new user.
+6. Back on the admin's **Clients & invites** page, that invite disappears
+   from "Pending" automatically within a few seconds (it polls in the
+   background) - no manual refresh needed.
+
+This is the fastest way to test the whole invite → accept → login lifecycle
+and is exactly what the automated tests do under the hood.
+
+### Option 2: Real emails via Mailtrap (optional, for seeing an actual email)
+
+If you want to see the invite arrive as an actual email instead of copying
+a link:
+
+1. Sign up free at [mailtrap.io](https://mailtrap.io) and go to **Email
+   Testing** (not "Email Sending" - that one asks you to verify a domain,
+   which you don't need here). Mailtrap creates a default sandbox inbox for
+   you automatically.
+2. Open that inbox → **SMTP Settings** tab. Copy the host, port, username,
+   and password shown there - these are auto-generated per-inbox
+   credentials, not your Mailtrap account login.
+3. In `backend/`, copy the example env file if you haven't already:
+   ```bash
+   cp .env.example .env
+   ```
+4. Open `backend/.env` and fill in the Mailtrap section:
+   ```bash
+   SMTP_HOST=sandbox.smtp.mailtrap.io
+   SMTP_PORT=2525
+   SMTP_USER=your_mailtrap_username
+   SMTP_PASSWORD=your_mailtrap_password
+   FROM_EMAIL=invites@agencydesk.local
+   FROM_NAME=AgencyDesk
+   APP_BASE_URL=http://localhost:5173
+   ```
+5. Restart the backend (`Ctrl+C` then re-run `uvicorn app.main:app --reload
+   --port 8000`) so it picks up the new `.env` values.
+6. Send an invite from **Clients & invites** as before. This time, instead
+   of (or in addition to) the link in the UI, open your Mailtrap sandbox
+   inbox in your browser - the email will be sitting there, styled with a
+   header banner and an "Accept invite" button, exactly as a real invitee
+   would see it. Click the button (or copy the link) from inside Mailtrap
+   to accept it.
+
+Mailtrap intercepts everything - nothing ever reaches a real inbox, so
+there's no risk of spamming anyone while testing. If you want an invite to
+land in an actual real-world inbox (e.g. your own Gmail) instead, use the
+Gmail section further down in `backend/.env.example` with an [App
+Password](https://myaccount.google.com/apppasswords) - just know that one
+does send real email.
+
 ## Notes on a few implementation details
 
 - **File storage**: uploaded files are written to `backend/uploads/`,
@@ -149,15 +220,21 @@ guessing an ID):**
   it's regenerated by `seed.py` and grows with real usage. Downloads go
   through `GET /files/{id}/download`, which applies the exact same
   visibility check as every other task-scoped endpoint.
-- **Real invite emails**: copy `backend/.env.example` to `backend/.env` and
-  fill in SMTP credentials (Mailtrap's free sandbox inbox is the easiest way
-  to test this without touching a real inbox; Gmail with an App Password
-  sends real emails) and invites are emailed automatically when created or
-  resent. Without SMTP configured, invites still work exactly the same -
-  the link just isn't emailed, and shows up in the "Pending invites" list
-  in the UI for you to copy manually instead.
 - **Interactive API docs**: `http://localhost:8000/docs` while the backend
   is running - useful for demonstrating endpoints directly in the Loom.
+- **Role/status changes take effect live**: a session token bakes in the
+  role at the moment it's issued, so the frontend quietly calls
+  `POST /auth/refresh-session` every 15 seconds and swaps in a fresh token
+  reflecting the current membership - promoting/demoting someone, or
+  putting them on standby/removing them, takes effect within that window
+  without requiring a manual logout. If access has actually been revoked,
+  that same refresh call returns 401 and the frontend logs the person out
+  cleanly instead of leaving them on a dead session.
+- **Client conversations are project-scoped**: the "Message client"/"Message
+  the agency" panels let either side pick which project a conversation is
+  about (or leave it general), so discussion about "Website Redesign" and
+  "Logo Design" for the same client stay in separate threads instead of one
+  blended feed.
 
 ## What's implemented vs. out of scope
 

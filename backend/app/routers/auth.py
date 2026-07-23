@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..auth import verify_password, create_login_token, create_session_token
-from ..deps import get_login_user_id
+from ..deps import get_login_user_id, get_session, SessionContext
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -111,3 +111,51 @@ def select_context(
                                         client_id=body.client_id, name=user.name, user_id=user_id)
     else:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "kind must be 'agency' or 'client'")
+
+
+@router.post("/refresh-session", response_model=schemas.SessionResponse)
+def refresh_session(session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
+    """
+    A session token bakes in the role at the moment it was issued - if an
+    admin promotes/demotes someone, or puts them on standby/removes them,
+    that change sits inert in their browser until they get a NEW token.
+    The frontend calls this quietly and periodically so a role/status
+    change an admin makes elsewhere takes effect for that person within a
+    short window, without ever requiring a manual logout and back in.
+
+    If the underlying membership no longer permits this session at all
+    (fully removed), this returns 401 so the frontend can force a clean
+    logout rather than silently keep using a session that's actually dead.
+    """
+    agency = db.query(models.Agency).get(session.agency_id)
+    user = db.query(models.User).get(session.user_id)
+
+    if session.role == "client_user":
+        m = (
+            db.query(models.ClientMembership)
+            .filter(models.ClientMembership.user_id == session.user_id,
+                    models.ClientMembership.client_id == session.client_id,
+                    models.ClientMembership.agency_id == session.agency_id,
+                    models.ClientMembership.status == models.MembershipStatus.active)
+            .first()
+        )
+        if not m:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This access has been revoked")
+        token = create_session_token(user_id=session.user_id, agency_id=agency.id, role="client_user",
+                                      client_id=session.client_id, name=user.name)
+        return schemas.SessionResponse(access_token=token, role="client_user", agency_id=agency.id,
+                                        agency_name=agency.name, client_id=session.client_id,
+                                        name=user.name, user_id=session.user_id)
+
+    m = (
+        db.query(models.AgencyMembership)
+        .filter(models.AgencyMembership.user_id == session.user_id,
+                models.AgencyMembership.agency_id == session.agency_id,
+                models.AgencyMembership.status != models.MembershipStatus.removed)
+        .first()
+    )
+    if not m:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This access has been revoked")
+    token = create_session_token(user_id=session.user_id, agency_id=agency.id, role=m.role.value, name=user.name)
+    return schemas.SessionResponse(access_token=token, role=m.role.value, agency_id=agency.id,
+                                    agency_name=agency.name, name=user.name, user_id=session.user_id)

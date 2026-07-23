@@ -142,3 +142,51 @@ def test_admin_cannot_demote_themself():
     admin_token = login_and_select("admin@roletest2.dev", agency)
     r = client.patch(f"/team/members/{admin}/role", json={"role": "agency_member"}, headers=auth_headers(admin_token))
     assert r.status_code == 400
+
+
+def test_role_change_takes_effect_via_refresh_without_a_full_relogin():
+    """A session token bakes in the role at issue time - refresh-session is
+    what makes a mid-session promotion/demotion actually take effect."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@roletest3.dev")
+    member = make_user("member@roletest3.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+
+    admin_token = login_and_select("admin@roletest3.dev", agency)
+    member_token = login_and_select("member@roletest3.dev", agency)
+
+    # Old token still says agency_member - admin-only endpoint still blocked.
+    r = client.get("/project-requests", headers=auth_headers(member_token))
+    assert r.status_code == 403
+
+    client.patch(f"/team/members/{member}/role", json={"role": "agency_admin"}, headers=auth_headers(admin_token))
+
+    # The OLD token is still stale until refreshed.
+    r = client.get("/project-requests", headers=auth_headers(member_token))
+    assert r.status_code == 403
+
+    # Refreshing swaps in a token reflecting the new role.
+    r = client.post("/auth/refresh-session", headers=auth_headers(member_token))
+    assert r.status_code == 200
+    assert r.json()["role"] == "agency_admin"
+    fresh_token = r.json()["access_token"]
+
+    r = client.get("/project-requests", headers=auth_headers(fresh_token))
+    assert r.status_code == 200
+
+
+def test_refresh_session_is_revoked_after_full_removal():
+    agency = make_agency("Agency")
+    admin = make_user("admin@roletest4.dev")
+    member = make_user("member@roletest4.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+
+    admin_token = login_and_select("admin@roletest4.dev", agency)
+    member_token = login_and_select("member@roletest4.dev", agency)
+
+    client.delete(f"/projects/agency-members/{member}?mode=remove", headers=auth_headers(admin_token))
+
+    r = client.post("/auth/refresh-session", headers=auth_headers(member_token))
+    assert r.status_code == 401
