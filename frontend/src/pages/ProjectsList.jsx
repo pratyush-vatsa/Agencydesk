@@ -107,7 +107,7 @@ export default function ProjectsList() {
         </form>
       )}
 
-      {projects === null && <p className="muted">Loading...</p>}
+      {projects === null && <p className="muted"><span className="spinner"></span>Loading...</p>}
       {projects?.length === 0 && (
         <p className="muted">
           {session.role === "client_user"

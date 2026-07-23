@@ -127,7 +127,7 @@ export default function TaskModal({ taskId, members = [], onClose }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        {!task && <p className="muted">Loading...</p>}
+        {!task && <p className="muted"><span className="spinner"></span>Loading...</p>}
         {error && <div className="error-banner">{error}</div>}
 
         {task && (

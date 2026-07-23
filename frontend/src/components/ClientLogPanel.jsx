@@ -79,7 +79,7 @@ export default function ClientLogPanel({ client, onClose }) {
         {error && <div className="error-banner">{error}</div>}
 
         <div className="chat-thread" style={{ flex: 1, marginBottom: 16, maxHeight: "none" }}>
-          {log === null && <p className="muted">Loading...</p>}
+          {log === null && <p className="muted"><span className="spinner"></span>Loading...</p>}
           {log?.length === 0 && <p className="muted">No activity yet.</p>}
           {log?.map((entry) => (
             entry.type === "message" ? (

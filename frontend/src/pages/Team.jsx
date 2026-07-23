@@ -64,7 +64,7 @@ export default function Team() {
       {error && <div className="error-banner">{error}</div>}
       {notice && <div className="card" style={{ marginBottom: 20, borderColor: "var(--accent)" }}>{notice}</div>}
 
-      {members === null && <p className="muted">Loading...</p>}
+      {members === null && <p className="muted"><span className="spinner"></span>Loading...</p>}
 
       <div style={{ display: "grid", gap: 12 }}>
         {members?.map((m) => (

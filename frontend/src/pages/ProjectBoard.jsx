@@ -92,7 +92,7 @@ export default function ProjectBoard() {
     } catch (err) { setError(err.message); }
   }
 
-  if (!project) return <Shell>{error ? <div className="error-banner">{error}</div> : <p className="muted">Loading...</p>}</Shell>;
+  if (!project) return <Shell>{error ? <div className="error-banner">{error}</div> : <p className="muted"><span className="spinner"></span>Loading...</p>}</Shell>;
 
   const unassignedMembers = allMembers.filter(
     (m) => m.status === "active" && m.role === "agency_member" && !projectTeam.some((t) => t.user_id === m.user_id)

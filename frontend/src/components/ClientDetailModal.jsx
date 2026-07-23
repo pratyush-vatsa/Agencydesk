@@ -47,7 +47,7 @@ export default function ClientDetailModal({ client, onClose, onChanged }) {
           <button className="btn secondary" onClick={onClose}>Close</button>
         </div>
         {error && <div className="error-banner">{error}</div>}
-        {!detail && <p className="muted">Loading...</p>}
+        {!detail && <p className="muted"><span className="spinner"></span>Loading...</p>}
 
         {detail && !editing && (
           <>

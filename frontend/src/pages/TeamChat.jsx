@@ -51,7 +51,7 @@ export default function TeamChat() {
 
       <div className="card" style={{ maxWidth: 640 }}>
         <div className="chat-thread" style={{ maxHeight: 460 }}>
-          {messages === null && <p className="muted">Loading...</p>}
+          {messages === null && <p className="muted"><span className="spinner"></span>Loading...</p>}
           {messages?.length === 0 && <p className="muted">No messages yet - say hello.</p>}
           {messages?.map((m) => {
             const isMe = m.author_id === session.user_id;
