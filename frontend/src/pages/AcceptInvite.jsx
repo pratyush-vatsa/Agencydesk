@@ -62,6 +62,7 @@ export default function AcceptInvite() {
           sub="One password, and you're straight into the workspace you were invited to."
         />
         <div className="auth-form-panel">
+          <div className="auth-form-inner">
           {error && <div className="error-banner">{error}</div>}
 
           {!pendingContexts && (
@@ -119,6 +120,7 @@ export default function AcceptInvite() {
               ))}
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>

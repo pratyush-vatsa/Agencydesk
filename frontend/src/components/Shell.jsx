@@ -1,5 +1,5 @@
-import { NavLink, useNavigate } from "react-router-dom";
-import { FolderKanban, Users, Mail, LogOut, ClipboardList } from "lucide-react";
+import { NavLink, useNavigate, useLocation } from "react-router-dom";
+import { FolderKanban, Users, Mail, LogOut, ClipboardList, MessagesSquare, ArrowLeft } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import Logo from "./Logo";
 import NotificationBell from "./NotificationBell";
@@ -10,6 +10,7 @@ import NotificationBell from "./NotificationBell";
 export default function Shell({ children, accent = "teal" }) {
   const { session, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   function handleLogout() {
     logout();
@@ -17,6 +18,7 @@ export default function Shell({ children, accent = "teal" }) {
   }
 
   const initial = session?.name ? session.name.trim()[0].toUpperCase() : "?";
+  const isHome = location.pathname === "/";
 
   return (
     <div className="app-shell">
@@ -29,6 +31,11 @@ export default function Shell({ children, accent = "teal" }) {
           <NavLink to="/" end className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
             <FolderKanban size={16} /> Projects
           </NavLink>
+          {session?.role !== "client_user" && (
+            <NavLink to="/team-chat" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
+              <MessagesSquare size={16} /> Team chat
+            </NavLink>
+          )}
           {session?.role === "agency_admin" && (
             <>
               <NavLink to="/clients" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
@@ -56,7 +63,14 @@ export default function Shell({ children, accent = "teal" }) {
           <button className="switch" onClick={handleLogout}><LogOut size={13} /> Sign out</button>
         </div>
       </aside>
-      <main className={`main page-${accent}`}>{children}</main>
+      <main className={`main page-${accent}`}>
+        {!isHome && (
+          <button className="back-link" onClick={() => navigate(-1)}>
+            <ArrowLeft size={14} /> Back
+          </button>
+        )}
+        {children}
+      </main>
     </div>
   );
 }

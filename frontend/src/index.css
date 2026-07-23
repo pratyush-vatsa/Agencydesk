@@ -170,6 +170,22 @@ input, select, textarea { font-family: var(--font-body); font-size: 14px; }
   max-width: 1180px;
 }
 
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 18px;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.back-link:hover { color: var(--accent); }
+
 /* ============ per-page accent themes ============ */
 .page-teal   { --accent: var(--teal);   --accent-dark: var(--teal-dark);   --accent-wash: var(--teal-wash); }
 .page-indigo { --accent: var(--indigo); --accent-dark: var(--indigo-dark); --accent-wash: var(--indigo-wash); }
@@ -356,21 +372,18 @@ input, select, textarea { font-family: var(--font-body); font-size: 14px; }
 
 .login-screen {
   min-height: 100vh;
+  width: 100%;
   display: flex;
-  align-items: center;
-  justify-content: center;
   background: var(--ink);
-  padding: 24px;
 }
 
 .auth-shell {
   display: flex;
-  width: 940px;
-  max-width: 100%;
-  min-height: 580px;
-  border-radius: 22px;
+  width: 100%;
+  min-height: 100vh;
+  border-radius: 0;
   overflow: hidden;
-  box-shadow: var(--shadow-lg);
+  box-shadow: none;
 }
 
 .auth-brand-panel {
@@ -414,10 +427,11 @@ input, select, textarea { font-family: var(--font-body); font-size: 14px; }
   background: var(--paper-raised);
   padding: 48px;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   justify-content: center;
   overflow-y: auto;
 }
+.auth-form-inner { width: 100%; max-width: 420px; }
 
 .password-field-wrap { position: relative; }
 .password-field-wrap input { width: 100%; padding-right: 40px; }

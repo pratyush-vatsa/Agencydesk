@@ -4,6 +4,7 @@ import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
 import ClientLogPanel from "../components/ClientLogPanel";
+import ClientDetailModal from "../components/ClientDetailModal";
 
 export default function ClientsAndInvites() {
   const { session } = useAuth();
@@ -17,6 +18,7 @@ export default function ClientsAndInvites() {
   const [inviteRole, setInviteRole] = useState("agency_member");
   const [inviteClientId, setInviteClientId] = useState("");
   const [activeClientLog, setActiveClientLog] = useState(null);
+  const [activeClientDetail, setActiveClientDetail] = useState(null);
 
   async function load(silent = false) {
     try {
@@ -93,10 +95,13 @@ export default function ClientsAndInvites() {
       <div className="card" style={{ marginBottom: 24 }}>
         {clients.map((c) => (
           <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0" }}>
-            <span>{c.name}</span>
-            <button className="btn secondary" onClick={() => setActiveClientLog(c)}>
-              <MessageSquare size={13} /> Messages & log
-            </button>
+            <span style={{ cursor: "pointer", textDecoration: "underline" }} onClick={() => setActiveClientDetail(c)}>{c.name}</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="btn secondary" onClick={() => setActiveClientDetail(c)}>Details</button>
+              <button className="btn secondary" onClick={() => setActiveClientLog(c)}>
+                <MessageSquare size={13} /> Messages & log
+              </button>
+            </div>
           </div>
         ))}
         {clients.length === 0 && <p className="muted">No clients yet.</p>}
@@ -157,6 +162,9 @@ export default function ClientsAndInvites() {
       </p>
       {activeClientLog && (
         <ClientLogPanel client={activeClientLog} onClose={() => setActiveClientLog(null)} />
+      )}
+      {activeClientDetail && (
+        <ClientDetailModal client={activeClientDetail} onClose={() => setActiveClientDetail(null)} onChanged={load} />
       )}
     </Shell>
   );

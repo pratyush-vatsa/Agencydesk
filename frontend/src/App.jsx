@@ -7,6 +7,7 @@ import ProjectBoard from "./pages/ProjectBoard";
 import ClientsAndInvites from "./pages/ClientsAndInvites";
 import Team from "./pages/Team";
 import IntakeForms from "./pages/IntakeForms";
+import TeamChat from "./pages/TeamChat";
 
 function RequireSession({ children }) {
   const { session } = useAuth();
@@ -24,6 +25,7 @@ function AppRoutes() {
       <Route path="/clients" element={<RequireSession><ClientsAndInvites /></RequireSession>} />
       <Route path="/team" element={<RequireSession><Team /></RequireSession>} />
       <Route path="/intake-forms" element={<RequireSession><IntakeForms /></RequireSession>} />
+      <Route path="/team-chat" element={<RequireSession><TeamChat /></RequireSession>} />
     </Routes>
   );
 }

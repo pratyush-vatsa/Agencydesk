@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { UserX, Check, X } from "lucide-react";
+import { UserX, PauseCircle, X, ShieldCheck } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -9,7 +9,7 @@ export default function Team() {
   const [members, setMembers] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [confirmingId, setConfirmingId] = useState(null);
+  const [actionMenuFor, setActionMenuFor] = useState(null);
 
   async function load() {
     try {
@@ -21,18 +21,29 @@ export default function Team() {
 
   useEffect(() => { load(); }, []);
 
-  async function remove(userId, name) {
+  async function applyAction(userId, name, mode) {
     setError("");
     setNotice("");
     try {
-      const res = await api.removeAgencyMember(session.access_token, userId);
-      setConfirmingId(null);
+      const res = await api.removeAgencyMember(session.access_token, userId, mode);
+      setActionMenuFor(null);
       const count = res.tasks_reopened;
+      const verb = mode === "standby" ? "put on standby" : "removed";
       setNotice(
         count > 0
-          ? `${name} was removed. ${count} task${count === 1 ? "" : "s"} previously assigned to them ${count === 1 ? "was" : "were"} automatically unassigned, with a note left on each so the team knows to pick it back up.`
-          : `${name} was removed. They had no tasks currently assigned.`
+          ? `${name} was ${verb}. ${count} task${count === 1 ? "" : "s"} previously assigned to them ${count === 1 ? "was" : "were"} automatically unassigned, with a note left on each so the team knows to pick it back up.`
+          : `${name} was ${verb}. They had no tasks currently assigned.`
       );
+      load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function changeRole(userId, role) {
+    setError("");
+    try {
+      await api.changeMemberRole(session.access_token, userId, role);
       load();
     } catch (err) {
       setError(err.message);
@@ -45,8 +56,7 @@ export default function Team() {
         <div>
           <h1>Team</h1>
           <p className="muted" style={{ marginTop: 6 }}>
-            Everyone with staff access to {session.agency_name}. Removing someone here revokes
-            their login immediately and auto-unassigns any tasks still on their plate.
+            Everyone with staff access to {session.agency_name}.
           </p>
         </div>
       </div>
@@ -63,23 +73,52 @@ export default function Team() {
               <div style={{ fontWeight: 600 }}>{m.name}</div>
               <div className="muted">{m.email}</div>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <span className="pill">{m.role.replace("_", " ")}</span>
-              {m.status === "removed" ? (
-                <span className="vis-tag internal">Removed</span>
-              ) : m.user_id === session.user_id ? (
-                <span className="muted" style={{ fontSize: 12 }}>You</span>
-              ) : confirmingId === m.user_id ? (
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button className="btn danger" onClick={() => remove(m.user_id, m.name)}><Check size={13} /> Confirm remove</button>
-                  <button className="btn secondary" onClick={() => setConfirmingId(null)}><X size={13} /> Cancel</button>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {m.status === "removed" && <span className="vis-tag internal">Removed</span>}
+              {m.status === "standby" && <span className="pill priority-medium">Standby</span>}
+              {m.status === "active" && m.user_id !== session.user_id ? (
+                <select value={m.role} onChange={(e) => changeRole(m.user_id, e.target.value)}
+                        style={{ border: "1px solid var(--line)", borderRadius: 6, padding: "5px 8px", fontSize: 12.5 }}>
+                  <option value="agency_member">agency member</option>
+                  <option value="agency_admin">agency admin</option>
+                </select>
+              ) : (
+                <span className="pill">{m.role.replace("_", " ")}</span>
+              )}
+
+              {m.user_id === session.user_id ? (
+                <span className="muted" style={{ fontSize: 12 }}><ShieldCheck size={13} style={{ verticalAlign: -2 }} /> You</span>
+              ) : m.status === "removed" ? null : actionMenuFor === m.user_id ? (
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button className="btn secondary" onClick={() => applyAction(m.user_id, m.name, "standby")}>
+                    <PauseCircle size={13} /> Standby
+                  </button>
+                  <button className="btn danger" onClick={() => applyAction(m.user_id, m.name, "remove")}>
+                    <UserX size={13} /> Remove fully
+                  </button>
+                  <button className="btn secondary" onClick={() => setActionMenuFor(null)}><X size={13} /></button>
                 </div>
               ) : (
-                <button className="btn secondary" onClick={() => setConfirmingId(m.user_id)}><UserX size={13} /> Remove</button>
+                <button className="btn secondary" onClick={() => setActionMenuFor(m.user_id)}>
+                  {m.status === "standby" ? "Manage" : "Remove"}
+                </button>
               )}
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="card" style={{ marginTop: 24 }}>
+        <div className="section-title" style={{ marginTop: 0 }}>What's the difference?</div>
+        <p className="muted" style={{ marginBottom: 8 }}>
+          <strong>Standby</strong> - they keep their login and can still see the agency, but every
+          project assignment is cleared. They'll see an empty workspace until you assign them to
+          something again, which brings them back to active automatically.
+        </p>
+        <p className="muted">
+          <strong>Remove fully</strong> - their login access to this agency is revoked entirely, in
+          addition to clearing all their assignments.
+        </p>
       </div>
     </Shell>
   );

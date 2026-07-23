@@ -60,6 +60,7 @@ export default function Login() {
           sub="One place for every agency's projects, clients, and the people who work on them - kept properly separate."
         />
         <div className="auth-form-panel">
+          <div className="auth-form-inner">
           {error && <div className="error-banner">{error}</div>}
 
           {stage === "credentials" && (
@@ -124,6 +125,7 @@ export default function Login() {
               ))}
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>
