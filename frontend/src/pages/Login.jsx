@@ -1,37 +1,61 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import AuthBrandPanel from "../components/AuthBrandPanel";
 
 export default function Login() {
-  const { login, selectContext } = useAuth();
+  const { login, completeMfaLogin, selectContext } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [stage, setStage] = useState("credentials"); // credentials | pick-context
+  const [stage, setStage] = useState("credentials");
   const [pendingContexts, setPendingContexts] = useState([]);
   const [pendingToken, setPendingToken] = useState(null);
+  const [mfaToken, setMfaToken] = useState(null);
+  const [mfaCode, setMfaCode] = useState("");
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+
+  function afterIdentity(contexts, loginToken) {
+    if (contexts.length === 0) {
+      setError("This account has no active access anywhere. Ask an admin for an invite.");
+    } else if (contexts.length === 1) {
+      selectContext(contexts[0], loginToken).then(() => navigate("/"));
+    } else {
+      setPendingContexts(contexts);
+      setPendingToken(loginToken);
+      setStage("pick-context");
+    }
+  }
 
   async function handleLogin(e) {
     e.preventDefault();
     setError("");
     setBusy(true);
     try {
-      const { contexts, loginToken } = await login(email, password);
-      if (contexts.length === 0) {
-        setError("This account has no active access anywhere. Ask an admin for an invite.");
-      } else if (contexts.length === 1) {
-        await selectContext(contexts[0], loginToken);
-        navigate("/");
+      const result = await login(email, password);
+      if (result.mfaRequired) {
+        setMfaToken(result.mfaToken);
+        setStage("mfa");
       } else {
-        setPendingContexts(contexts);
-        setPendingToken(loginToken);
-        setStage("pick-context");
+        afterIdentity(result.contexts, result.loginToken);
       }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMfaSubmit(e) {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      const result = await completeMfaLogin(mfaToken, mfaCode);
+      afterIdentity(result.contexts, result.loginToken);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -73,7 +97,10 @@ export default function Login() {
                 <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@agency.com" autoFocus />
               </div>
               <div className="field">
-                <label>Password</label>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <label>Password</label>
+                  <Link to="/forgot-password" style={{ fontSize: 12, color: "var(--teal)", fontWeight: 600 }}>Forgot password?</Link>
+                </div>
                 <div className="password-field-wrap">
                   <input
                     type={showPassword ? "text" : "password"}
@@ -90,6 +117,9 @@ export default function Login() {
               <button className="btn" style={{ width: "100%", justifyContent: "center" }} disabled={busy}>
                 {busy ? "Signing in..." : "Sign in"}
               </button>
+              <p className="muted" style={{ marginTop: 16, textAlign: "center" }}>
+                New agency? <Link to="/signup" style={{ color: "var(--teal)", fontWeight: 600 }}>Create one</Link>
+              </p>
 
               <div className="seed-hint">
                 <div className="seed-hint-title">Seeded logins</div>
@@ -103,6 +133,21 @@ export default function Login() {
                   <li><code>jordan@sharedcontact.dev</code> — client contact in both agencies</li>
                 </ul>
               </div>
+            </form>
+          )}
+
+          {stage === "mfa" && (
+            <form onSubmit={handleMfaSubmit}>
+              <h2 style={{ marginBottom: 6 }}>Enter your authentication code</h2>
+              <p className="muted" style={{ marginBottom: 24 }}>Open your authenticator app and enter the 6-digit code.</p>
+              <div className="field">
+                <label>Authentication code</label>
+                <input required maxLength={6} value={mfaCode} onChange={(e) => setMfaCode(e.target.value)}
+                       placeholder="123456" autoFocus style={{ letterSpacing: "0.3em", fontSize: 18, textAlign: "center" }} />
+              </div>
+              <button className="btn" style={{ width: "100%", justifyContent: "center" }} disabled={busy}>
+                {busy ? "Verifying..." : "Verify & sign in"}
+              </button>
             </form>
           )}
 

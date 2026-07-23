@@ -22,6 +22,17 @@ export const api = {
   login: (email, password) => request("/auth/login", { method: "POST", body: { email, password } }),
   selectContext: (loginToken, body) => request("/auth/select-context", { method: "POST", token: loginToken, body }),
   refreshSession: (token) => request("/auth/refresh-session", { method: "POST", token }),
+  signup: (body) => request("/signup", { method: "POST", body }),
+  forgotPassword: (email) => request("/auth/forgot-password", { method: "POST", body: { email } }),
+  resetPassword: (token, newPassword) =>
+    request("/auth/reset-password", { method: "POST", body: { token, new_password: newPassword } }),
+  verifyEmail: (token) => request("/auth/verify-email", { method: "POST", body: { token } }),
+  resendVerification: (loginOrSessionToken) =>
+    request("/auth/resend-verification", { method: "POST", token: loginOrSessionToken }),
+  verify2FA: (mfaToken, code) => request("/auth/login/verify-2fa", { method: "POST", body: { mfa_token: mfaToken, code } }),
+  setup2FA: (token) => request("/auth/2fa/setup", { method: "POST", token }),
+  enable2FA: (token, code) => request("/auth/2fa/enable", { method: "POST", token, body: { code } }),
+  disable2FA: (token, code) => request("/auth/2fa/disable", { method: "POST", token, body: { code } }),
 
   acceptInvite: (body) => request("/invites/accept", { method: "POST", body }),
   listContexts: (loginToken) => request("/auth/contexts", { token: loginToken }),
@@ -126,4 +137,19 @@ export const api = {
   listTimeEntries: (token, taskId) => request(`/tasks/${taskId}/time-entries`, { token }),
   logTime: (token, taskId, body) => request(`/tasks/${taskId}/time-entries`, { method: "POST", token, body }),
   updateTimeEntry: (token, entryId, body) => request(`/time-entries/${entryId}`, { method: "PATCH", token, body }),
+
+  exportMyData: (token) => request("/account/export", { token }),
+  deleteMyAccount: (token, password) => request("/account/delete", { method: "POST", token, body: { password } }),
+
+  getBillingStatus: (token) => request("/billing/status", { token }),
+  startCheckout: (token, plan) => request("/billing/checkout", { method: "POST", token, body: { plan } }),
+  openBillingPortal: (token) => request("/billing/portal", { method: "POST", token }),
+
+  createPlatformSession: (loginToken) => request("/platform/session", { method: "POST", token: loginToken }),
+  listPlatformAgencies: (platformToken) => request("/platform/agencies", { token: platformToken }),
+  suspendAgency: (platformToken, agencyId, reason) =>
+    request(`/platform/agencies/${agencyId}/suspend`, { method: "POST", token: platformToken, body: { reason } }),
+  unsuspendAgency: (platformToken, agencyId) =>
+    request(`/platform/agencies/${agencyId}/unsuspend`, { method: "POST", token: platformToken }),
+  getPlatformStats: (platformToken) => request("/platform/stats", { token: platformToken }),
 };

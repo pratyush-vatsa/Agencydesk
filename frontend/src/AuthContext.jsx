@@ -15,6 +15,19 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const res = await api.login(email, password);
+    if (res.mfa_required) {
+      // Password was correct, but this account has 2FA on - hand back the
+      // challenge instead of a real identity. No context/login state is
+      // set yet; that only happens once verify2FA succeeds.
+      return { mfaRequired: true, mfaToken: res.mfa_token };
+    }
+    setLoginToken(res.login_token);
+    setContexts(res.contexts);
+    return { contexts: res.contexts, loginToken: res.login_token };
+  }, []);
+
+  const completeMfaLogin = useCallback(async (mfaToken, code) => {
+    const res = await api.verify2FA(mfaToken, code);
     setLoginToken(res.login_token);
     setContexts(res.contexts);
     return { contexts: res.contexts, loginToken: res.login_token };
@@ -70,7 +83,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthCtx.Provider value={{ loginToken, contexts, session, login, loginWithToken, selectContext, logout }}>
+    <AuthCtx.Provider value={{ loginToken, contexts, session, login, completeMfaLogin, loginWithToken, selectContext, logout }}>
       {children}
     </AuthCtx.Provider>
   );
