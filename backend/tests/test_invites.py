@@ -80,11 +80,15 @@ def test_accepting_invite_for_existing_account_with_wrong_password_is_rejected()
     invite. Now it must be their real password, or it's rejected outright -
     never a login."""
     agency = make_agency("Agency")
+    other_agency = make_agency("Other Agency")
     admin = make_user("admin@invitetest4.dev")
     make_agency_membership(admin, agency, role="agency_admin")
 
     existing_email = "target@invitetest4.dev"
-    make_user(existing_email)  # password is "password123" via the test helper
+    target_user = make_user(existing_email)  # password is "password123" via the test helper
+    # This identity is genuinely in active use elsewhere - the password
+    # check must stay a real security boundary, not treat this as dormant.
+    make_agency_membership(target_user, other_agency, role="agency_member")
 
     token = login_and_select("admin@invitetest4.dev", agency)
     r = client.post("/invites", json={"email": existing_email, "role": "agency_member"},
@@ -96,11 +100,13 @@ def test_accepting_invite_for_existing_account_with_wrong_password_is_rejected()
     assert r.status_code == 409
     assert "sign in" in r.json()["detail"].lower()
 
-    # And no membership was granted from the failed attempt.
+    # And no membership was granted in the AGENCY THAT INVITED THEM from the
+    # failed attempt (they still have their pre-existing membership in the
+    # unrelated other_agency - that's the whole point of this test).
     from .conftest import TestingSessionLocal
     d = TestingSessionLocal()
     memberships = d.query(models.AgencyMembership).join(
         models.User, models.AgencyMembership.user_id == models.User.id
-    ).filter(models.User.email == existing_email).count()
+    ).filter(models.User.email == existing_email, models.AgencyMembership.agency_id == agency).count()
     d.close()
     assert memberships == 0

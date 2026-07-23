@@ -289,6 +289,14 @@ def notify_project_request_reviewed(db: Session, *, agency_id: str, submitter_us
             detail={"project": project_name, "status": verb})
 
 
+def notify_member_put_on_standby(db: Session, *, agency_id: str, member_user_id: str, actor_user_id: str):
+    actor = _name(db, actor_user_id)
+    _create(db, agency_id=agency_id, user_id=member_user_id, type="put_on_standby",
+            title=f"{actor} put you on standby",
+            body="You've been unassigned from everything - you'll see projects again once reassigned.",
+            detail={"actor": actor})
+
+
 # ---- client / team messaging ----
 
 def notify_client_message(db: Session, *, agency_id: str, client_id: str, sender_is_client: bool,

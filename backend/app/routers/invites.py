@@ -121,14 +121,37 @@ def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_d
     # skipped verification entirely and logged the caller into the existing
     # account regardless of what they typed, which is a real account-takeover
     # bug for anyone who could get a fresh invite link sent to that email.
+    #
+    # EXCEPTION: if that identity has been fully removed everywhere (no
+    # active/standby membership in any agency, no active client membership
+    # anywhere), their old password is treated as dead rather than a wall
+    # nobody can get through - a fresh invite fully re-provisions the
+    # account with a brand-new password. This is safe specifically because
+    # "no active access anywhere" means the account isn't currently
+    # protecting anything; if it were still active anywhere else, the
+    # password check above stays mandatory.
     user = db.query(models.User).filter(models.User.email == invite.email).first()
     if user:
         if not verify_password(body.password, user.hashed_password):
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                "An account with this email already exists. Please sign in instead - "
-                "this invite has been used to grant access, but your existing password still applies.",
+            still_has_access = (
+                db.query(models.AgencyMembership)
+                .filter(models.AgencyMembership.user_id == user.id,
+                        models.AgencyMembership.status != models.MembershipStatus.removed)
+                .first()
+                or db.query(models.ClientMembership)
+                .filter(models.ClientMembership.user_id == user.id,
+                        models.ClientMembership.status == models.MembershipStatus.active)
+                .first()
             )
+            if still_has_access:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    "An account with this email already exists. Please sign in instead - "
+                    "this invite has been used to grant access, but your existing password still applies.",
+                )
+            # Fully dormant identity - this invite resets it with a new name/password.
+            user.name = body.name
+            user.hashed_password = hash_password(body.password)
     else:
         user = models.User(email=invite.email, name=body.name,
                             hashed_password=hash_password(body.password))
@@ -146,6 +169,11 @@ def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_d
             db.add(models.ClientMembership(
                 user_id=user.id, client_id=invite.client_id, agency_id=invite.agency_id,
             ))
+        elif exists.status != models.MembershipStatus.active:
+            # A prior membership for this exact client was deactivated -
+            # a fresh invite re-provisions it rather than leaving a dead
+            # row that silently blocks the new invite from doing anything.
+            exists.status = models.MembershipStatus.active
     else:
         exists = (
             db.query(models.AgencyMembership)
@@ -158,6 +186,9 @@ def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_d
                 user_id=user.id, agency_id=invite.agency_id,
                 role=models.AgencyRole(invite.role.value),
             ))
+        elif exists.status == models.MembershipStatus.removed:
+            exists.status = models.MembershipStatus.active
+            exists.role = models.AgencyRole(invite.role.value)
 
     invite.accepted_at = datetime.now(timezone.utc)
     notify_invite_accepted(db, agency_id=invite.agency_id, admin_user_id=invite.invited_by_user_id,

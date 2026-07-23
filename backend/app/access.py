@@ -5,6 +5,51 @@ from . import models
 from .deps import SessionContext, assignable_project_ids
 
 
+def ensure_project_assignment(db: Session, *, agency_id: str, project_id: str, user_id: str) -> bool:
+    """
+    Guarantees an agency_member has a ProjectAssignment for a project they've
+    just been made a task's assignee on. Without this, assigning someone to
+    a task in a project they aren't otherwise assigned to leaves them able
+    to be "the assignee" while still failing every access check tied to
+    ProjectAssignment - they can't open the task, it can't appear on their
+    dashboard, and it looks like a bug where reassigning someone "doesn't
+    show up". A task assignee should always be able to see the project the
+    task lives in.
+
+    Only applies to agency_member (admins already see every project in
+    their agency unconditionally; clients are never task assignees).
+    Silently does nothing for a user who isn't an agency_member in this
+    agency - the caller's own validation is responsible for rejecting a bad
+    assignee_user_id outright.
+
+    Returns True if a new assignment was created (so callers can decide
+    whether to fire a "you were added to this project" notification).
+    """
+    membership = (
+        db.query(models.AgencyMembership)
+        .filter(models.AgencyMembership.user_id == user_id, models.AgencyMembership.agency_id == agency_id,
+                models.AgencyMembership.role == models.AgencyRole.agency_member,
+                models.AgencyMembership.status != models.MembershipStatus.removed)
+        .first()
+    )
+    if not membership:
+        return False
+
+    if membership.status == models.MembershipStatus.standby:
+        membership.status = models.MembershipStatus.active
+
+    exists = (
+        db.query(models.ProjectAssignment)
+        .filter(models.ProjectAssignment.project_id == project_id, models.ProjectAssignment.user_id == user_id)
+        .first()
+    )
+    if exists:
+        return False
+
+    db.add(models.ProjectAssignment(agency_id=agency_id, project_id=project_id, user_id=user_id))
+    return True
+
+
 def get_task_or_404(db: Session, session: SessionContext, task_id: str) -> models.Task:
     """
     Single choke point for "can this session see this task at all".

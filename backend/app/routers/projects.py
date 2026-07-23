@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..deps import get_session, require_agency_staff, require_agency_admin, SessionContext, assignable_project_ids
-from ..notifications import notify_project_created, notify_project_member_assigned
+from ..access import ensure_project_assignment
+from ..notifications import notify_project_created, notify_project_member_assigned, notify_member_put_on_standby
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -93,19 +94,13 @@ def assign_member(project_id: str, body: schemas.ProjectAssignmentCreate,
     )
     if not member:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "User is not an active member of this agency")
-    if member.status == models.MembershipStatus.standby:
-        member.status = models.MembershipStatus.active  # reassigning brings them off standby automatically
 
-    exists = (
-        db.query(models.ProjectAssignment)
-        .filter(models.ProjectAssignment.project_id == project.id,
-                models.ProjectAssignment.user_id == body.user_id)
-        .first()
-    )
-    if exists:
+    created = ensure_project_assignment(db, agency_id=session.agency_id, project_id=project.id,
+                                         user_id=body.user_id)
+    if not created:
+        db.commit()  # still commit in case ensure_project_assignment flipped standby -> active
         return {"status": "already assigned"}
 
-    db.add(models.ProjectAssignment(agency_id=session.agency_id, project_id=project.id, user_id=body.user_id))
     db.commit()
     notify_project_member_assigned(db, agency_id=session.agency_id, project=project,
                                     member_user_id=body.user_id, actor_user_id=session.user_id)
@@ -221,4 +216,8 @@ def remove_agency_member(user_id: str, mode: str = "remove",
         ))
 
     db.commit()
+    if mode == "standby":
+        notify_member_put_on_standby(db, agency_id=session.agency_id, member_user_id=user_id,
+                                      actor_user_id=session.user_id)
+        db.commit()
     return {"status": mode, "tasks_reopened": len(affected_tasks)}

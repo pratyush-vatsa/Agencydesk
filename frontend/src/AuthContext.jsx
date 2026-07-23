@@ -65,7 +65,7 @@ export function AuthProvider({ children }) {
         sessionStorage.removeItem("agencydesk_session");
         setSession(null);
       }
-    }, 15000);
+    }, 6000);
     return () => clearInterval(interval);
   }, []);
 

@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..deps import get_session, require_agency_staff, SessionContext, assignable_project_ids
-from ..access import get_task_or_404
+from ..access import get_task_or_404, ensure_project_assignment
 from ..notifications import (
     notify_task_assigned, notify_task_created, notify_task_status_changed, notify_task_priority_changed,
     notify_task_due_date_changed,
@@ -49,6 +49,13 @@ def create_task(project_id: str, body: schemas.TaskCreate,
         assignee_user_id=body.assignee_user_id,
     )
     db.add(task)
+    if body.assignee_user_id:
+        # Being made the assignee of a task in a project always grants
+        # access to that project - otherwise the task would be invisible to
+        # them on their own dashboard, and they couldn't even open the task
+        # they were just assigned.
+        ensure_project_assignment(db, agency_id=session.agency_id, project_id=project.id,
+                                   user_id=body.assignee_user_id)
     db.commit()
     db.refresh(task)
     notify_task_created(db, agency_id=session.agency_id, task=task, project=project,
@@ -84,6 +91,16 @@ def update_task(task_id: str, body: schemas.TaskUpdate,
     previous_due_date = task.due_date
     for k, v in data.items():
         setattr(task, k, v)
+
+    if "assignee_user_id" in data and task.assignee_user_id and task.assignee_user_id != previous_assignee:
+        # Same guarantee as task creation: reassigning a task always grants
+        # the new assignee access to the project it lives in. This is
+        # exactly what was missing before - reassigning someone (especially
+        # after bringing them off standby) left them as "the assignee" of a
+        # task they had no project access to see.
+        ensure_project_assignment(db, agency_id=session.agency_id, project_id=task.project_id,
+                                   user_id=task.assignee_user_id)
+
     db.commit()
     db.refresh(task)
 
