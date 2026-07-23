@@ -13,7 +13,7 @@ router = APIRouter(prefix="/notifications", tags=["notifications"])
 def _serialize(n: models.Notification) -> dict:
     return {
         "id": n.id, "type": n.type, "title": n.title, "body": n.body,
-        "project_id": n.project_id, "task_id": n.task_id,
+        "project_id": n.project_id, "task_id": n.task_id, "detail": n.detail,
         "read": n.read_at is not None, "created_at": n.created_at.isoformat(),
     }
 

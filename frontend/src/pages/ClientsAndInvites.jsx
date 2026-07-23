@@ -18,13 +18,17 @@ export default function ClientsAndInvites() {
   const [inviteClientId, setInviteClientId] = useState("");
   const [activeClientLog, setActiveClientLog] = useState(null);
 
-  async function load() {
+  async function load(silent = false) {
     try {
       setClients(await api.listClients(session.access_token));
       setInvites(await api.listInvites(session.access_token));
-    } catch (err) { setError(err.message); }
+    } catch (err) { if (!silent) setError(err.message); }
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    const interval = setInterval(() => load(true), 5000);
+    return () => clearInterval(interval);
+  }, []);
 
   async function createClient(e) {
     e.preventDefault();

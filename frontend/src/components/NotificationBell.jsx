@@ -3,6 +3,20 @@ import { Bell } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 
+const DETAIL_LABELS = {
+  actor: "By", task: "Task", project: "Project", comment: "Comment", file: "File",
+  from: "From", to: "To", previous_assignee: "Previously assigned to", new_assignee: "Now assigned to",
+  hours: "Hours", status: "Status", email: "Email", role: "Role", client: "Client", message: "Message",
+};
+
+function formatDetail(detail) {
+  if (!detail) return "";
+  return Object.entries(detail)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => `${DETAIL_LABELS[k] || k}: ${v}`)
+    .join("\n");
+}
+
 export default function NotificationBell() {
   const { session } = useAuth();
   const [open, setOpen] = useState(false);
@@ -63,9 +77,10 @@ export default function NotificationBell() {
           {notifications.length === 0 && <div className="muted" style={{ padding: 16 }}>Nothing yet.</div>}
           <div className="notif-list">
             {notifications.map((n) => (
-              <div key={n.id} className={`notif-item ${n.read ? "" : "unread"}`}>
+              <div key={n.id} className={`notif-item ${n.read ? "" : "unread"}`} title={formatDetail(n.detail)}>
                 <div style={{ fontWeight: 600, fontSize: 12.5 }}>{n.title}</div>
                 {n.body && <div className="muted" style={{ fontSize: 12 }}>{n.body}</div>}
+                {n.detail && <div className="notif-detail-hint">Hover for details</div>}
               </div>
             ))}
           </div>

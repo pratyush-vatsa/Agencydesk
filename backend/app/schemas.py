@@ -171,6 +171,8 @@ class CommentOut(BaseModel):
     id: str
     task_id: str
     author_user_id: str
+    author_name: str
+    author_is_client: bool
     body: str
     visibility: str
     is_system: bool
@@ -193,6 +195,8 @@ class FileOut(BaseModel):
     visibility: str
     approval_status: Optional[str]
     uploaded_by_user_id: str
+    uploaded_by_name: str
+    uploaded_by_is_client: bool
 
     class Config:
         from_attributes = True

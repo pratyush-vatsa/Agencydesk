@@ -32,7 +32,7 @@ export default function ProjectBoard() {
     return m ? m.name : null;
   }
 
-  async function load() {
+  async function load(silent = false) {
     try {
       const calls = [
         api.getProject(session.access_token, projectId),
@@ -52,11 +52,15 @@ export default function ProjectBoard() {
         setProjectTeam(results[4]);
       }
     } catch (err) {
-      setError(err.message);
+      if (!silent) setError(err.message);
     }
   }
 
-  useEffect(() => { load(); }, [projectId]);
+  useEffect(() => {
+    load();
+    const interval = setInterval(() => load(true), 5000);
+    return () => clearInterval(interval);
+  }, [projectId]);
 
   async function createTask(e) {
     e.preventDefault();

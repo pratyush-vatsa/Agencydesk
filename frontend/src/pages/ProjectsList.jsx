@@ -21,7 +21,7 @@ export default function ProjectsList() {
   const [clientId, setClientId] = useState("");
   const navigate = useNavigate();
 
-  async function load() {
+  async function load(silent = false) {
     try {
       const p = await api.listProjects(session.access_token);
       setProjects(p);
@@ -31,11 +31,15 @@ export default function ProjectsList() {
         setPendingForms(await api.listMyFormRequests(session.access_token));
       }
     } catch (err) {
-      setError(err.message);
+      if (!silent) setError(err.message);
     }
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    const interval = setInterval(() => load(true), 5000);
+    return () => clearInterval(interval);
+  }, []);
 
   async function createProject(e) {
     e.preventDefault();

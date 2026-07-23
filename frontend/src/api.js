@@ -29,6 +29,9 @@ export const api = {
 
   listClients: (token) => request("/clients", { token }),
   createClient: (token, body) => request("/clients", { method: "POST", token, body }),
+  updateClient: (token, clientId, body) => request(`/clients/${clientId}`, { method: "PATCH", token, body }),
+  deleteClient: (token, clientId) => request(`/clients/${clientId}`, { method: "DELETE", token }),
+  getClientDetail: (token, clientId) => request(`/clients/${clientId}/detail`, { token }),
 
   listProjects: (token) => request("/projects", { token }),
   createProject: (token, body) => request("/projects", { method: "POST", token, body }),
@@ -37,12 +40,17 @@ export const api = {
     request(`/projects/${projectId}/assignments`, { method: "POST", token, body: { user_id: userId } }),
   unassignMember: (token, projectId, userId) =>
     request(`/projects/${projectId}/assignments/${userId}`, { method: "DELETE", token }),
-  removeAgencyMember: (token, userId) =>
-    request(`/projects/agency-members/${userId}`, { method: "DELETE", token }),
+  removeAgencyMember: (token, userId, mode = "remove") =>
+    request(`/projects/agency-members/${userId}?mode=${mode}`, { method: "DELETE", token }),
   projectDashboard: (token, id) => request(`/projects/${id}/dashboard`, { token }),
   listProjectTeam: (token, projectId) => request(`/projects/${projectId}/team`, { token }),
 
   listTeamMembers: (token) => request("/team/members", { token }),
+  changeMemberRole: (token, userId, role) =>
+    request(`/team/members/${userId}/role`, { method: "PATCH", token, body: { role } }),
+
+  listTeamChat: (token) => request("/team/chat", { token }),
+  postTeamChat: (token, body) => request("/team/chat", { method: "POST", token, body: { body } }),
 
   listNotifications: (token) => request("/notifications", { token }),
   unreadNotificationCount: (token) => request("/notifications/unread-count", { token }),
@@ -60,9 +68,10 @@ export const api = {
   listProjectRequests: (token) => request("/project-requests", { token }),
   acceptProjectRequest: (token, id) => request(`/project-requests/${id}/accept`, { method: "POST", token }),
   rejectProjectRequest: (token, id) => request(`/project-requests/${id}/reject`, { method: "POST", token }),
-  getClientLog: (token, clientId) => request(`/clients/${clientId}/log`, { token }),
-  postClientLogMessage: (token, clientId, body) =>
-    request(`/clients/${clientId}/log`, { method: "POST", token, body: { body } }),
+  getClientLog: (token, clientId, projectId) =>
+    request(`/clients/${clientId}/log${projectId ? `?project_id=${projectId}` : ""}`, { token }),
+  postClientLogMessage: (token, clientId, body, projectId) =>
+    request(`/clients/${clientId}/log`, { method: "POST", token, body: { body, project_id: projectId || null } }),
 
   uploadSubmissionFile: (token, submissionId, fileObj) => {
     const fd = new FormData();
@@ -115,4 +124,5 @@ export const api = {
 
   listTimeEntries: (token, taskId) => request(`/tasks/${taskId}/time-entries`, { token }),
   logTime: (token, taskId, body) => request(`/tasks/${taskId}/time-entries`, { method: "POST", token, body }),
+  updateTimeEntry: (token, entryId, body) => request(`/time-entries/${entryId}`, { method: "PATCH", token, body }),
 };

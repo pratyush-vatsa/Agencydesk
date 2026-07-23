@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Paperclip, Clock, Send, X } from "lucide-react";
+import { Download, Paperclip, Clock, Send, X, Pencil, Check } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 
@@ -20,15 +20,17 @@ export default function TaskModal({ taskId, members = [], onClose }) {
   const fileInputRef = useRef(null);
   const [timeMinutes, setTimeMinutes] = useState("");
   const [timeNote, setTimeNote] = useState("");
+  const [editingEntry, setEditingEntry] = useState(null);
 
   const canWriteFully = session.role !== "client_user";
+  const isClientViewer = session.role === "client_user";
 
   function memberName(userId) {
     const m = members.find((m) => m.user_id === userId);
     return m ? m.name : "Unknown";
   }
 
-  async function load() {
+  async function load(silent = false) {
     try {
       const [t, c, f] = await Promise.all([
         api.getTask(session.access_token, taskId),
@@ -42,11 +44,15 @@ export default function TaskModal({ taskId, members = [], onClose }) {
         setTimeEntries(await api.listTimeEntries(session.access_token, taskId));
       }
     } catch (err) {
-      setError(err.message);
+      if (!silent) setError(err.message);
     }
   }
 
-  useEffect(() => { load(); }, [taskId]);
+  useEffect(() => {
+    load();
+    const interval = setInterval(() => load(true), 4000);
+    return () => clearInterval(interval);
+  }, [taskId]);
 
   async function changeStatus(status) {
     try { await api.updateTask(session.access_token, taskId, { status }); load(); }
@@ -103,6 +109,21 @@ export default function TaskModal({ taskId, members = [], onClose }) {
     } catch (err) { setError(err.message); }
   }
 
+  async function saveEditedEntry() {
+    try {
+      await api.updateTimeEntry(session.access_token, editingEntry.id, {
+        duration_minutes: Number(editingEntry.duration_minutes), note: editingEntry.note,
+      });
+      setEditingEntry(null);
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  function sideFor(authorIsClient) {
+    if (isClientViewer) return authorIsClient ? "right" : "left";
+    return authorIsClient ? "left" : "right";
+  }
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -153,14 +174,27 @@ export default function TaskModal({ taskId, members = [], onClose }) {
                     <input type="date" value={task.due_date || ""} onChange={(e) => updateField("due_date", e.target.value)} />
                   </div>
                 </div>
-                <div className="field">
-                  <label>Assignee</label>
-                  <select value={task.assignee_user_id || ""} onChange={(e) => updateField("assignee_user_id", e.target.value)}>
-                    <option value="">Unassigned</option>
-                    {members.filter((m) => m.status === "active").map((m) => (
-                      <option key={m.user_id} value={m.user_id}>{m.name}</option>
-                    ))}
-                  </select>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div className="field">
+                    <label>Assignee</label>
+                    <select value={task.assignee_user_id || ""} onChange={(e) => updateField("assignee_user_id", e.target.value)}>
+                      <option value="">Unassigned</option>
+                      {members.filter((m) => m.status === "active" || m.status === "standby").map((m) => (
+                        <option key={m.user_id} value={m.user_id}>{m.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>Visibility</label>
+                    <select value={task.visibility} onChange={(e) => updateField("visibility", e.target.value)}>
+                      <option value="internal">Internal (agency-only)</option>
+                      <option value="client_visible">Client-visible</option>
+                    </select>
+                    <div className="field-hint">
+                      Switching to client-visible reveals this task (and any client-visible
+                      comments/files already on it) to the client immediately.
+                    </div>
+                  </div>
                 </div>
               </>
             )}
@@ -172,6 +206,7 @@ export default function TaskModal({ taskId, members = [], onClose }) {
                   <div style={{ cursor: "pointer", textDecoration: "underline", display: "flex", alignItems: "center", gap: 6 }} onClick={() => download(f)}>
                     <Download size={13} /> {f.filename}
                   </div>
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>by {f.uploaded_by_name}</div>
                   <span className={`vis-tag ${f.visibility}`} style={{ marginTop: 4, display: "inline-flex" }}>{f.visibility === "client_visible" ? "Client" : "Internal"}</span>
                   {f.approval_status && <span className={`pill approval-${f.approval_status}`} style={{ marginLeft: 6 }}>{f.approval_status.replace("_", " ")}</span>}
                 </div>
@@ -199,8 +234,29 @@ export default function TaskModal({ taskId, members = [], onClose }) {
               <>
                 <div className="section-title">Time logged</div>
                 {timeEntries.map((t) => (
-                  <div key={t.id} className="muted" style={{ fontSize: 13, marginBottom: 4 }}>
-                    {(t.duration_minutes / 60).toFixed(1)}h — {t.note || "no note"} ({t.date})
+                  <div key={t.id} className="muted" style={{ fontSize: 13, marginBottom: 6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    {editingEntry?.id === t.id ? (
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", flex: 1 }}>
+                        <input type="number" min="1" value={editingEntry.duration_minutes}
+                          onChange={(e) => setEditingEntry({ ...editingEntry, duration_minutes: e.target.value })}
+                          style={{ width: 70, border: "1px solid var(--line)", borderRadius: 6, padding: "4px 6px" }} />
+                        <span>min</span>
+                        <input value={editingEntry.note || ""} onChange={(e) => setEditingEntry({ ...editingEntry, note: e.target.value })}
+                          style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 6, padding: "4px 6px" }} />
+                        <button className="btn" style={{ padding: "4px 8px" }} onClick={saveEditedEntry}><Check size={12} /></button>
+                      </div>
+                    ) : (
+                      <>
+                        <span>
+                          {(t.duration_minutes / 60).toFixed(1)}h — {t.note || "no note"} ({t.date})
+                          {t.assignee_user_id_at_time && <> · assigned to {memberName(t.assignee_user_id_at_time)} at the time</>}
+                          {t.edited_at && <em> (edited)</em>}
+                        </span>
+                        <button className="btn secondary" style={{ padding: "3px 7px" }} onClick={() => setEditingEntry({ id: t.id, duration_minutes: t.duration_minutes, note: t.note })}>
+                          <Pencil size={11} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 ))}
                 <form onSubmit={submitTime} style={{ display: "flex", gap: 8, marginTop: 8 }}>
@@ -212,13 +268,24 @@ export default function TaskModal({ taskId, members = [], onClose }) {
             )}
 
             <div className="section-title">Comments</div>
-            {comments.map((c) => (
-              <div key={c.id} className={`comment ${c.visibility} ${c.is_system ? "system" : ""}`}>
-                <div className="author">{c.is_system ? "System" : "Comment"} · <span className={`vis-tag ${c.visibility}`}>{c.visibility === "client_visible" ? "Client" : "Internal"}</span></div>
-                <div className="body">{c.body}</div>
-              </div>
-            ))}
-            {comments.length === 0 && <p className="muted">No comments yet.</p>}
+            <div className="chat-thread">
+              {comments.map((c) => {
+                if (c.is_system) {
+                  return <div key={c.id} className="chat-bubble system">{c.body}</div>;
+                }
+                const side = sideFor(c.author_is_client);
+                return (
+                  <div key={c.id} className={`chat-row side-${side}`}>
+                    <div className="chat-bubble">
+                      <div className="chat-author">{c.author_name}</div>
+                      {c.body}
+                      <div className="chat-time">{new Date(c.created_at).toLocaleString()}</div>
+                    </div>
+                  </div>
+                );
+              })}
+              {comments.length === 0 && <p className="muted">No comments yet.</p>}
+            </div>
 
             <form onSubmit={submitComment} style={{ marginTop: 10 }}>
               <textarea rows={2} required placeholder="Write a comment..." value={newComment} onChange={(e) => setNewComment(e.target.value)}
