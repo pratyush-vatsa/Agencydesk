@@ -1,7 +1,8 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { FolderKanban, Users, Mail, LogOut } from "lucide-react";
+import { FolderKanban, Users, Mail, LogOut, ClipboardList } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import Logo from "./Logo";
+import NotificationBell from "./NotificationBell";
 
 // Each page picks its own accent so the app doesn't feel like one flat
 // palette repeated forever - the layout/spacing/shadow language stays
@@ -20,7 +21,10 @@ export default function Shell({ children, accent = "teal" }) {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="wordmark"><Logo size={22} /> AgencyDesk</div>
+        <div className="sidebar-top-row">
+          <div className="wordmark"><Logo size={22} /> AgencyDesk</div>
+          <NotificationBell />
+        </div>
         <nav>
           <NavLink to="/" end className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
             <FolderKanban size={16} /> Projects
@@ -32,6 +36,9 @@ export default function Shell({ children, accent = "teal" }) {
               </NavLink>
               <NavLink to="/team" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
                 <Users size={16} /> Team
+              </NavLink>
+              <NavLink to="/intake-forms" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
+                <ClipboardList size={16} /> Intake forms
               </NavLink>
             </>
           )}

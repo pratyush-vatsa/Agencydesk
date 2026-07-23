@@ -44,6 +44,19 @@ export const api = {
 
   listTeamMembers: (token) => request("/team/members", { token }),
 
+  listNotifications: (token) => request("/notifications", { token }),
+  unreadNotificationCount: (token) => request("/notifications/unread-count", { token }),
+  markNotificationRead: (token, id) => request(`/notifications/${id}/read`, { method: "POST", token }),
+  markAllNotificationsRead: (token) => request("/notifications/read-all", { method: "POST", token }),
+
+  listIntakeForms: (token) => request("/intake-forms", { token }),
+  createIntakeForm: (token, body) => request("/intake-forms", { method: "POST", token, body }),
+  listIntakeSubmissions: (token, formId) => request(`/intake-forms/${formId}/submissions`, { token }),
+  toggleIntakeForm: (token, formId) => request(`/intake-forms/${formId}/deactivate`, { method: "PATCH", token }),
+  getPublicIntakeForm: (publicToken) => request(`/public/intake-forms/${publicToken}`),
+  submitPublicIntakeForm: (publicToken, body) =>
+    request(`/public/intake-forms/${publicToken}/submit`, { method: "POST", body }),
+
   listTasks: (token, projectId) => request(`/projects/${projectId}/tasks`, { token }),
   createTask: (token, projectId, body) => request(`/projects/${projectId}/tasks`, { method: "POST", token, body }),
   getTask: (token, id) => request(`/tasks/${id}`, { token }),

@@ -86,13 +86,14 @@ source venv/bin/activate
 DATABASE_URL=postgresql://postgres:postgres@localhost/agencydesk_test pytest tests/ -v
 ```
 
-20 tests, organized by the edge cases the assignment calls out:
+25 tests, organized by the edge cases the assignment calls out:
 
 - `test_tenant_isolation.py` — cross-tenant reads/writes always 404, never leak via list endpoints
 - `test_client_visibility.py` — internal content is blocked on every path (list, direct fetch, comments, files, dashboard aggregation), and client-authored comments can't be smuggled in as internal
 - `test_identity.py` — one email, two agencies, two different roles, one login
 - `test_invites.py` — resending an invite reuses the row instead of duplicating it; accepting the same invite twice is rejected the second time; accepting a second agency's invite reuses an existing identity
 - `test_member_removal.py` — unassigning/removing a team member auto-clears their task assignments with an audit trail, and a removed member loses access
+- `test_bonus_features.py` — intake form submissions work fully unauthenticated and stay tenant-isolated; notifications are generated correctly and never leak across agencies even for a person with staff access in two of them
 
 ## Troubleshooting
 
@@ -162,14 +163,32 @@ guessing an ID):**
 
 Built: project & task boards, client portal with visibility rules, time
 tracking, file uploads with client approval, per-project dashboards,
-multi-tenancy & the three roles, and all five edge cases in the brief.
+multi-tenancy & the three roles, all five required edge cases, and both
+bonus features:
 
-Bonus features (client intake forms, automations/notifications) and the
-Gantt/timeline view were left out per the assignment's scope — happy to
-discuss how they'd fit into this schema in the interview (short version:
-intake forms would be a `FormSubmission` tied to a `Client`+optional
-`Project`, gated by the same visibility model; a timeline view is a read
-model over `tasks.due_date`/`created_at`, no new isolation concerns).
+- **Client intake forms** - agency admins build a form (`/intake-forms`)
+  with dynamic questions, get a public link (`/intake/{token}`), and anyone
+  can fill it out with **no AgencyDesk account at all** - the public
+  endpoints (`GET/POST /public/intake-forms/{token}...`) are deliberately
+  unauthenticated, gated only by the unguessable token, the same pattern
+  invites already use. Submissions land back with the agency, tied to a
+  `Client` if the form was created for one. Covered by
+  `tests/test_bonus_features.py`, including that a fully anonymous request
+  with zero auth headers can read and submit the form, and that one
+  agency's form/submissions are unreachable from another agency's session.
+- **Automations & notifications** - four concrete triggers, wired directly
+  into the exact code paths that cause them (see `app/notifications.py`):
+  a task being assigned, a comment landing on a task you're
+  connected to (respecting the same client-visibility rule as everything
+  else), a file's approval status changing, and an invite being accepted.
+  Surfaced as an in-app notification bell with an unread count. Tested for
+  the same tenant-isolation guarantee as everything else: the same person
+  being staff in two agencies never sees Agency A's notifications while in
+  an Agency B session.
+
+The Gantt/timeline view was left as discuss-only per the assignment's scope
+— a timeline view would just be a read model over `tasks.due_date`/
+`created_at`, no new isolation concerns to design around.
 
 File uploads store real bytes on local disk (see "Notes on a few
 implementation details" above) rather than S3/object storage, since the

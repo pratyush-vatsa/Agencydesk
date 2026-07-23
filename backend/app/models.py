@@ -41,7 +41,7 @@ from datetime import datetime, date as date_type
 
 from sqlalchemy import (
     Column, String, Boolean, DateTime, Date, Integer, Text, ForeignKey,
-    ForeignKeyConstraint, UniqueConstraint, Enum, func, Index
+    ForeignKeyConstraint, UniqueConstraint, Enum, func, Index, JSON
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship, declarative_base
@@ -316,3 +316,79 @@ class Invite(Base):
             postgresql_where=(status == "pending"),
         ),
     )
+
+
+# ---------------------------------------------------------------------------
+# Bonus: client intake forms
+# ---------------------------------------------------------------------------
+
+class IntakeForm(Base):
+    """
+    A form an agency builds once and shares as a public link. Whoever fills
+    it out does NOT need an AgencyDesk account - the submit endpoint is
+    intentionally public (see routers/intake_forms.py), gated only by the
+    unguessable public_token, the same pattern invites already use.
+    """
+    __tablename__ = "intake_forms"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
+    # Nullable: a form can be aimed at an existing Client (pre-filled context)
+    # OR be a general "new client intake" link with no Client yet - the
+    # agency links the submission to a Client afterward if one gets created.
+    client_id = Column(UUID(as_uuid=False), nullable=True)
+    title = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    # List of {"id": "q1", "label": "...", "type": "text|textarea|select", "options": [...]}
+    fields = Column(JSON, nullable=False)
+    public_token = Column(String, nullable=False, unique=True, index=True)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["client_id", "agency_id"], ["clients.id", "clients.agency_id"]),
+        UniqueConstraint("id", "agency_id", name="uq_intake_form_id_agency"),
+    )
+
+
+class IntakeFormSubmission(Base):
+    __tablename__ = "intake_form_submissions"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    form_id = Column(UUID(as_uuid=False), nullable=False)
+    submitter_name = Column(String, nullable=False)
+    submitter_email = Column(String, nullable=False)
+    # {"q1": "answer text", "q2": "answer text", ...} keyed by field id
+    answers = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["form_id", "agency_id"], ["intake_forms.id", "intake_forms.agency_id"]),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Bonus: notifications (the substance behind "automations & notifications")
+# ---------------------------------------------------------------------------
+
+class Notification(Base):
+    """
+    Created automatically by application logic when specific events happen
+    (assigned to a task, a comment lands on your task, a file's approval
+    status changes, an invite gets accepted). This is the concrete,
+    reviewable form of "automations" for this assignment's scope - each
+    trigger point is a plain Python function call at the exact moment the
+    triggering write happens (see notifications.py), not a generic rule
+    engine, which would be overkill here.
+    """
+    __tablename__ = "notifications"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    type = Column(String, nullable=False)  # task_assigned | comment_posted | file_approval_changed | invite_accepted
+    title = Column(String, nullable=False)
+    body = Column(String, nullable=True)
+    project_id = Column(UUID(as_uuid=False), nullable=True)
+    task_id = Column(UUID(as_uuid=False), nullable=True)
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

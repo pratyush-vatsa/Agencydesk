@@ -8,6 +8,7 @@ from ..database import get_db
 from ..auth import new_invite_token, hash_password, create_login_token
 from ..deps import require_agency_admin, SessionContext
 from ..email_service import send_invite_email, is_email_configured
+from ..notifications import notify_invite_accepted
 
 router = APIRouter(prefix="/invites", tags=["invites"])
 
@@ -146,6 +147,8 @@ def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_d
             ))
 
     invite.accepted_at = datetime.now(timezone.utc)
+    notify_invite_accepted(db, agency_id=invite.agency_id, admin_user_id=invite.invited_by_user_id,
+                            accepted_email=user.email, role=invite.role.value)
     db.commit()
 
     return {"login_token": create_login_token(user.id), "email": user.email}

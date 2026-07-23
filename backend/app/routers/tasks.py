@@ -5,6 +5,7 @@ from .. import models, schemas
 from ..database import get_db
 from ..deps import get_session, require_agency_staff, SessionContext, assignable_project_ids
 from ..access import get_task_or_404
+from ..notifications import notify_task_assigned
 from .projects import _get_project_or_404
 
 router = APIRouter(tags=["tasks"])
@@ -47,6 +48,9 @@ def create_task(project_id: str, body: schemas.TaskCreate,
     db.add(task)
     db.commit()
     db.refresh(task)
+    notify_task_assigned(db, agency_id=session.agency_id, assignee_user_id=task.assignee_user_id,
+                          task_title=task.title, project_id=project.id, task_id=task.id)
+    db.commit()
     return task
 
 
@@ -70,8 +74,15 @@ def update_task(task_id: str, body: schemas.TaskUpdate,
             data[field] = getattr(models, {
                 "status": "TaskStatus", "priority": "TaskPriority", "visibility": "Visibility"
             }[field])(data[field])
+
+    previous_assignee = task.assignee_user_id
     for k, v in data.items():
         setattr(task, k, v)
     db.commit()
     db.refresh(task)
+
+    if "assignee_user_id" in data and task.assignee_user_id and task.assignee_user_id != previous_assignee:
+        notify_task_assigned(db, agency_id=session.agency_id, assignee_user_id=task.assignee_user_id,
+                              task_title=task.title, project_id=task.project_id, task_id=task.id)
+        db.commit()
     return task

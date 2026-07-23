@@ -42,30 +42,87 @@ def send_invite_email(*, to_email: str, agency_name: str, role: str, token: str)
     configured (caller should fall back to showing the link in the UI)."""
     link = build_invite_link(token)
     role_label = role.replace("_", " ")
+    is_client = role == "client_user"
+
+    subject = f"You're invited to {agency_name} on AgencyDesk"
+
+    intro = (
+        f"{agency_name} has invited you to their client portal on AgencyDesk, where you'll be "
+        f"able to track progress, comment, and review files for your projects with them."
+        if is_client else
+        f"You've been added to {agency_name}'s team on AgencyDesk as {'an' if role_label[0] in 'aeiou' else 'a'} {role_label}."
+    )
+
+    text_body = (
+        f"You're invited to {agency_name} on AgencyDesk\n\n"
+        f"{intro}\n\n"
+        f"Accept your invite and set a password here:\n{link}\n\n"
+        f"If you weren't expecting this, you can safely ignore this email."
+    )
 
     if not is_email_configured():
         print(f"[email:not-configured] Would send invite to {to_email} -> {link}")
         return False
 
-    subject = f"You've been invited to {agency_name} on AgencyDesk"
-    text_body = (
-        f"You've been invited to join {agency_name} on AgencyDesk as a {role_label}.\n\n"
-        f"Accept your invite here: {link}\n\n"
-        f"This link lets you set your own password and create your account."
-    )
-    html_body = f"""
-    <div style="font-family: -apple-system, Segoe UI, Inter, sans-serif; max-width: 480px; margin: auto;">
-      <h2 style="color:#1F6F6B;">You're invited to {agency_name}</h2>
-      <p>You've been invited to join <strong>{agency_name}</strong> on AgencyDesk as a
-      <strong>{role_label}</strong>.</p>
-      <p><a href="{link}"
-         style="display:inline-block;background:#1F6F6B;color:#fff;padding:10px 18px;
-                border-radius:6px;text-decoration:none;font-weight:600;">
-         Accept invite &amp; set your password
-      </a></p>
-      <p style="color:#6B7280;font-size:13px;">Or paste this link into your browser:<br>{link}</p>
-    </div>
-    """
+    role_badge_color = "#1F6F6B" if not is_client else "#B9822A"
+    html_body = f"""\
+<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#F2F4F2;font-family:-apple-system,'Segoe UI',Inter,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F2F4F2;padding:32px 16px;">
+    <tr><td align="center">
+      <table role="presentation" width="480" cellpadding="0" cellspacing="0"
+             style="background:#ffffff;border-radius:16px;overflow:hidden;max-width:480px;width:100%;">
+        <tr>
+          <td style="background:linear-gradient(135deg,#0F3230,#1F6F6B);padding:32px 36px;">
+            <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+              <td style="width:26px;height:26px;background:#1F6F6B;border-radius:7px;"></td>
+              <td style="padding-left:10px;color:#ffffff;font-size:18px;font-weight:700;">AgencyDesk</td>
+            </tr></table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:36px;">
+            <div style="display:inline-block;background:{role_badge_color}1A;color:{role_badge_color};
+                        font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;
+                        padding:4px 10px;border-radius:999px;margin-bottom:16px;">
+              {'Client invite' if is_client else 'Team invite'}
+            </div>
+            <h1 style="font-size:21px;color:#14181A;margin:0 0 14px;line-height:1.35;">
+              You're invited to {agency_name}
+            </h1>
+            <p style="font-size:14.5px;color:#3A413D;line-height:1.6;margin:0 0 26px;">
+              {intro}
+            </p>
+            <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+              <td style="background:#1F6F6B;border-radius:8px;">
+                <a href="{link}"
+                   style="display:inline-block;padding:12px 22px;color:#ffffff;text-decoration:none;
+                          font-weight:600;font-size:14px;">
+                  Accept invite &amp; set your password
+                </a>
+              </td>
+            </tr></table>
+            <p style="font-size:12px;color:#8A928D;margin:26px 0 0;line-height:1.6;">
+              Or paste this link into your browser:<br>
+              <span style="color:#1F6F6B;word-break:break-all;">{link}</span>
+            </p>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:18px 36px;background:#F7F8F6;border-top:1px solid #E4E7E3;">
+            <p style="font-size:11.5px;color:#8A928D;margin:0;">
+              Sent by {agency_name} via AgencyDesk. If you weren't expecting this invite,
+              you can safely ignore this email.
+            </p>
+          </td>
+        </tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>
+"""
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
