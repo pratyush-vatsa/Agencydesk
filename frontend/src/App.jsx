@@ -7,7 +7,6 @@ import ProjectBoard from "./pages/ProjectBoard";
 import ClientsAndInvites from "./pages/ClientsAndInvites";
 import Team from "./pages/Team";
 import IntakeForms from "./pages/IntakeForms";
-import PublicIntakeForm from "./pages/PublicIntakeForm";
 
 function RequireSession({ children }) {
   const { session } = useAuth();
@@ -20,7 +19,6 @@ function AppRoutes() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/accept-invite" element={<AcceptInvite />} />
-      <Route path="/intake/:token" element={<PublicIntakeForm />} />
       <Route path="/" element={<RequireSession><ProjectsList /></RequireSession>} />
       <Route path="/projects/:projectId" element={<RequireSession><ProjectBoard /></RequireSession>} />
       <Route path="/clients" element={<RequireSession><ClientsAndInvites /></RequireSession>} />

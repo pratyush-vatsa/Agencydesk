@@ -2,7 +2,7 @@
 same tenant-isolation bar as everything else."""
 from .conftest import (
     client, auth_headers, login_and_select,
-    make_agency, make_user, make_agency_membership, make_client_company, make_project,
+    make_agency, make_user, make_agency_membership, make_client_company, make_client_membership, make_project,
 )
 
 
@@ -51,48 +51,122 @@ def test_notifications_are_never_visible_across_agencies():
     assert r.json() == []
 
 
-def test_intake_form_public_submission_and_admin_visibility():
+def test_project_request_flow_end_to_end():
+    """Invite a client -> they accept -> admin sends the default project-request
+    form (in-portal, authenticated) -> client submits -> a ProjectRequest is
+    created -> admin accepts it -> a real Project is created."""
     agency = make_agency("Agency")
     admin = make_user("admin@intaketest.dev")
     make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency, "Acme Retail")
+    contact = make_user("contact@intaketest.dev")
+    make_client_membership(contact, client_co, agency)
+
     admin_token = login_and_select("admin@intaketest.dev", agency)
 
-    r = client.post("/intake-forms", json={
-        "title": "New client intake",
-        "fields": [{"id": "q1", "label": "What's your budget?", "type": "text"}],
-    }, headers=auth_headers(admin_token))
+    # The built-in template is lazily created on first list.
+    forms = client.get("/intake-forms", headers=auth_headers(admin_token)).json()
+    default_form = next(f for f in forms if f["kind"] == "project_request")
+
+    r = client.post(f"/clients/{client_co}/form-requests", json={"form_id": default_form["id"]},
+                     headers=auth_headers(admin_token))
     assert r.status_code == 200
-    public_token = r.json()["public_token"]
+    form_request_id = r.json()["id"]
 
-    # Fully unauthenticated - no headers at all.
-    r = client.get(f"/public/intake-forms/{public_token}")
+    client_token = login_and_select("contact@intaketest.dev", agency, kind="client", client_id=client_co)
+    pending = client.get("/my/form-requests", headers=auth_headers(client_token)).json()
+    assert len(pending) == 1
+
+    r = client.post(f"/form-requests/{form_request_id}/submit", json={
+        "answers": {"project_name": "Website Redesign", "business_name": "Acme Retail",
+                    "requirements": "Modern responsive site", "deadline": "2026-09-10", "budget": "$5000"},
+    }, headers=auth_headers(client_token))
     assert r.status_code == 200
-    assert r.json()["title"] == "New client intake"
+    project_request_id = r.json()["project_request_id"]
+    assert project_request_id is not None
 
-    r = client.post(f"/public/intake-forms/{public_token}/submit", json={
-        "submitter_name": "Prospective Client", "submitter_email": "prospect@example.com",
-        "answers": {"q1": "$10k/month"},
-    })
+    # Only admins see the review queue.
+    requests_ = client.get("/project-requests", headers=auth_headers(admin_token)).json()
+    assert any(pr["id"] == project_request_id for pr in requests_)
+
+    r = client.post(f"/project-requests/{project_request_id}/accept", headers=auth_headers(admin_token))
     assert r.status_code == 200
+    new_project_id = r.json()["project_id"]
 
-    form_id = client.get("/intake-forms", headers=auth_headers(admin_token)).json()[0]["id"]
-    r = client.get(f"/intake-forms/{form_id}/submissions", headers=auth_headers(admin_token))
-    assert r.status_code == 200
-    assert r.json()[0]["submitter_email"] == "prospect@example.com"
+    projects = client.get("/projects", headers=auth_headers(admin_token)).json()
+    assert any(p["id"] == new_project_id and p["name"] == "Website Redesign" for p in projects)
 
 
-def test_intake_form_from_another_agency_is_not_reachable_by_guessing_id():
+def test_client_cannot_submit_another_clients_form_request():
+    agency = make_agency("Agency")
+    admin = make_user("admin@intaketest2.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_a = make_client_company(agency, "Client A")
+    client_b = make_client_company(agency, "Client B")
+    contact_a = make_user("contact.a@intaketest2.dev")
+    contact_b = make_user("contact.b@intaketest2.dev")
+    make_client_membership(contact_a, client_a, agency)
+    make_client_membership(contact_b, client_b, agency)
+
+    admin_token = login_and_select("admin@intaketest2.dev", agency)
+    default_form = next(f for f in client.get("/intake-forms", headers=auth_headers(admin_token)).json()
+                         if f["kind"] == "project_request")
+    r = client.post(f"/clients/{client_a}/form-requests", json={"form_id": default_form["id"]},
+                     headers=auth_headers(admin_token))
+    form_request_id = r.json()["id"]
+
+    # Client B tries to submit a form request that was sent to Client A.
+    token_b = login_and_select("contact.b@intaketest2.dev", agency, kind="client", client_id=client_b)
+    r = client.post(f"/form-requests/{form_request_id}/submit", json={"answers": {}}, headers=auth_headers(token_b))
+    assert r.status_code == 404
+
+
+def test_project_requests_not_visible_to_agency_member_or_other_agency():
     agency_a = make_agency("Agency A")
     agency_b = make_agency("Agency B")
-    admin_a = make_user("admin.a@intaketest2.dev")
-    admin_b = make_user("admin.b@intaketest2.dev")
+    admin_a = make_user("admin.a@intaketest3.dev")
+    member_a = make_user("member.a@intaketest3.dev")
+    admin_b = make_user("admin.b@intaketest3.dev")
     make_agency_membership(admin_a, agency_a, role="agency_admin")
+    make_agency_membership(member_a, agency_a, role="agency_member")
     make_agency_membership(admin_b, agency_b, role="agency_admin")
 
-    token_a = login_and_select("admin.a@intaketest2.dev", agency_a)
-    r = client.post("/intake-forms", json={"title": "Agency A form", "fields": []}, headers=auth_headers(token_a))
-    form_id = r.json()["id"]
+    # agency_member cannot even reach the review queue.
+    member_token = login_and_select("member.a@intaketest3.dev", agency_a)
+    r = client.get("/project-requests", headers=auth_headers(member_token))
+    assert r.status_code == 403
 
-    token_b = login_and_select("admin.b@intaketest2.dev", agency_b)
-    r = client.get(f"/intake-forms/{form_id}/submissions", headers=auth_headers(token_b))
+    # A different agency's admin sees an empty list, not Agency A's requests.
+    token_b = login_and_select("admin.b@intaketest3.dev", agency_b)
+    r = client.get("/project-requests", headers=auth_headers(token_b))
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+def test_client_log_combines_system_events_and_chat_and_is_tenant_isolated():
+    agency = make_agency("Agency")
+    admin = make_user("admin@intaketest4.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    contact = make_user("contact@intaketest4.dev")
+    make_client_membership(contact, client_co, agency)
+
+    admin_token = login_and_select("admin@intaketest4.dev", agency)
+    client.post(f"/clients/{client_co}/log", json={"body": "Welcome aboard!"}, headers=auth_headers(admin_token))
+
+    client_token = login_and_select("contact@intaketest4.dev", agency, kind="client", client_id=client_co)
+    client.post(f"/clients/{client_co}/log", json={"body": "Thanks, excited to get started"},
+                headers=auth_headers(client_token))
+
+    log = client.get(f"/clients/{client_co}/log", headers=auth_headers(admin_token)).json()
+    assert len(log) == 2
+    assert log[0]["author_is_client"] is False
+    assert log[1]["author_is_client"] is True
+
+    # A different client contact can't read this client's log.
+    other_client = make_client_company(agency, "Other Client")
+    other_contact = make_user("other@intaketest4.dev")
+    make_client_membership(other_contact, other_client, agency)
+    other_token = login_and_select("other@intaketest4.dev", agency, kind="client", client_id=other_client)
+    r = client.get(f"/clients/{client_co}/log", headers=auth_headers(other_token))
     assert r.status_code == 404

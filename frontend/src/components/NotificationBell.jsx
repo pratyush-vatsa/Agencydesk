@@ -36,7 +36,7 @@ export default function NotificationBell() {
 
   useEffect(() => {
     refreshCount();
-    const interval = setInterval(refreshCount, 20000);
+    const interval = setInterval(refreshCount, 4000);
     return () => clearInterval(interval);
   }, []);
 

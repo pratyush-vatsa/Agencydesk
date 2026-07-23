@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2, ClipboardList, Link2 } from "lucide-react";
+import { Send, ClipboardList, Check, X, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -12,25 +12,39 @@ const FIELD_TYPES = [
 
 export default function IntakeForms() {
   const { session } = useAuth();
-  const [forms, setForms] = useState(null);
+  const [tab, setTab] = useState("send"); // send | requests | builder
+  const [forms, setForms] = useState([]);
   const [clients, setClients] = useState([]);
+  const [projectRequests, setProjectRequests] = useState(null);
   const [error, setError] = useState("");
-  const [showBuilder, setShowBuilder] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const [sendClientId, setSendClientId] = useState("");
+  const [sendFormId, setSendFormId] = useState("");
+
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [clientId, setClientId] = useState("");
   const [fields, setFields] = useState([{ id: "q1", label: "", type: "text", options: "" }]);
-  const [createdLink, setCreatedLink] = useState(null);
-  const [openSubmissionsFor, setOpenSubmissionsFor] = useState(null);
-  const [submissions, setSubmissions] = useState([]);
 
   async function load() {
     try {
       setForms(await api.listIntakeForms(session.access_token));
       setClients(await api.listClients(session.access_token));
+      setProjectRequests(await api.listProjectRequests(session.access_token));
     } catch (err) { setError(err.message); }
   }
   useEffect(() => { load(); }, []);
+
+  async function sendForm(e) {
+    e.preventDefault();
+    setError(""); setNotice("");
+    try {
+      await api.sendFormToClient(session.access_token, sendClientId, sendFormId);
+      const client = clients.find((c) => c.id === sendClientId);
+      setNotice(`Form sent to ${client?.name} - they'll see it in their portal.`);
+      setSendClientId(""); setSendFormId("");
+    } catch (err) { setError(err.message); }
+  }
 
   function addField() {
     setFields((f) => [...f, { id: `q${f.length + 1}`, label: "", type: "text", options: "" }]);
@@ -46,27 +60,27 @@ export default function IntakeForms() {
     e.preventDefault();
     setError("");
     try {
-      const payload = {
-        title, description: description || null, client_id: clientId || null,
+      await api.createIntakeForm(session.access_token, {
+        title, description: description || null,
         fields: fields.map((f) => ({
           id: f.id, label: f.label, type: f.type,
           options: f.type === "select" ? f.options.split(",").map((o) => o.trim()).filter(Boolean) : null,
         })),
-      };
-      const created = await api.createIntakeForm(session.access_token, payload);
-      setCreatedLink(`${window.location.origin}/intake/${created.public_token}`);
-      setTitle(""); setDescription(""); setClientId("");
+      });
+      setTitle(""); setDescription("");
       setFields([{ id: "q1", label: "", type: "text", options: "" }]);
-      setShowBuilder(false);
+      setNotice("Custom form created - you can now send it to any client.");
+      setTab("send");
       load();
     } catch (err) { setError(err.message); }
   }
 
-  async function viewSubmissions(formId) {
-    if (openSubmissionsFor === formId) { setOpenSubmissionsFor(null); return; }
+  async function review(id, accept) {
+    setError("");
     try {
-      setSubmissions(await api.listIntakeSubmissions(session.access_token, formId));
-      setOpenSubmissionsFor(formId);
+      if (accept) await api.acceptProjectRequest(session.access_token, id);
+      else await api.rejectProjectRequest(session.access_token, id);
+      load();
     } catch (err) { setError(err.message); }
   }
 
@@ -74,53 +88,64 @@ export default function IntakeForms() {
     <Shell accent="indigo">
       <div className="top-row">
         <div>
-          <h1>Intake forms</h1>
+          <h1>Intake & project requests</h1>
           <p className="muted" style={{ marginTop: 6 }}>
-            Build a form once, share the link - whoever fills it out doesn't need an account.
+            Send a form to a client, then review what comes back before it becomes a real project.
           </p>
         </div>
-        <button className="btn" onClick={() => { setShowBuilder((s) => !s); setCreatedLink(null); }}>
-          <Plus size={15} /> New form
-        </button>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
-      {createdLink && (
-        <div className="card" style={{ marginBottom: 20, borderColor: "var(--accent)" }}>
-          <div style={{ fontWeight: 600, marginBottom: 6 }}>Form created</div>
-          <div className="muted" style={{ marginBottom: 8 }}>Share this link with anyone - no account needed to fill it out:</div>
-          <code style={{ background: "var(--slate-wash)", padding: "6px 10px", borderRadius: 6, display: "inline-block", wordBreak: "break-all" }}>
-            {createdLink}
-          </code>
-        </div>
+      {notice && <div className="card" style={{ marginBottom: 20, borderColor: "var(--accent)" }}>{notice}</div>}
+
+      <div style={{ display: "flex", gap: 8, marginBottom: 24 }}>
+        <button className={`btn ${tab === "send" ? "" : "secondary"}`} onClick={() => setTab("send")}>Send a form</button>
+        <button className={`btn ${tab === "requests" ? "" : "secondary"}`} onClick={() => setTab("requests")}>
+          Project requests {projectRequests && `(${projectRequests.filter((r) => r.status === "pending").length})`}
+        </button>
+        <button className={`btn ${tab === "builder" ? "" : "secondary"}`} onClick={() => setTab("builder")}>Build custom form</button>
+      </div>
+
+      {tab === "send" && (
+        <form className="card" style={{ maxWidth: 480 }} onSubmit={sendForm}>
+          <div className="field">
+            <label>Client</label>
+            <select required value={sendClientId} onChange={(e) => setSendClientId(e.target.value)}>
+              <option value="">Select a client</option>
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label>Form</label>
+            <select required value={sendFormId} onChange={(e) => setSendFormId(e.target.value)}>
+              <option value="">Select a form</option>
+              {forms.map((f) => (
+                <option key={f.id} value={f.id}>{f.title}{f.kind === "project_request" ? " (default)" : ""}</option>
+              ))}
+            </select>
+          </div>
+          <button className="btn"><Send size={14} /> Send to client</button>
+        </form>
       )}
 
-      {showBuilder && (
-        <form className="card" style={{ marginBottom: 24 }} onSubmit={createForm}>
+      {tab === "builder" && (
+        <form className="card" onSubmit={createForm}>
           <div className="field">
             <label>Form title</label>
-            <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New client intake" />
+            <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Website feedback survey" />
           </div>
           <div className="field">
             <label>Description (optional)</label>
             <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
-          <div className="field">
-            <label>Link to an existing client (optional)</label>
-            <select value={clientId} onChange={(e) => setClientId(e.target.value)}>
-              <option value="">Not linked yet (new prospect)</option>
-              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </div>
-
           <div className="section-title" style={{ marginTop: 20 }}>Questions</div>
           {fields.map((f, i) => (
             <div key={i} className="card" style={{ marginBottom: 10, background: "var(--paper)" }}>
               <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
                 <div style={{ flex: 1 }}>
                   <div className="field" style={{ marginBottom: 8 }}>
-                    <input placeholder="Question label, e.g. What's your monthly budget?" required
-                      value={f.label} onChange={(e) => updateField(i, { label: e.target.value })} />
+                    <input placeholder="Question label" required value={f.label}
+                      onChange={(e) => updateField(i, { label: e.target.value })} />
                   </div>
                   <div style={{ display: "flex", gap: 10 }}>
                     <select value={f.type} onChange={(e) => updateField(i, { type: e.target.value })}>
@@ -146,50 +171,39 @@ export default function IntakeForms() {
         </form>
       )}
 
-      {forms === null && <p className="muted">Loading...</p>}
-      {forms?.length === 0 && <p className="muted">No intake forms yet.</p>}
-
-      <div style={{ display: "grid", gap: 12 }}>
-        {forms?.map((f) => (
-          <div key={f.id} className="card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <ClipboardList size={16} />
-                  <span style={{ fontWeight: 600 }}>{f.title}</span>
-                  {!f.is_active && <span className="vis-tag internal">Inactive</span>}
-                </div>
-                {f.description && <p className="muted" style={{ marginTop: 6 }}>{f.description}</p>}
-                <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8 }}>
-                  <Link2 size={13} className="muted" />
-                  <code style={{ fontSize: 11.5, background: "var(--slate-wash)", padding: "3px 7px", borderRadius: 5 }}>
-                    /intake/{f.public_token}
-                  </code>
-                </div>
-              </div>
-              <button className="btn secondary" onClick={() => viewSubmissions(f.id)}>
-                {f.submission_count} response{f.submission_count === 1 ? "" : "s"}
-              </button>
-            </div>
-
-            {openSubmissionsFor === f.id && (
-              <div style={{ marginTop: 16, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
-                {submissions.length === 0 && <p className="muted">No responses yet.</p>}
-                {submissions.map((s) => (
-                  <div key={s.id} style={{ marginBottom: 14, paddingBottom: 14, borderBottom: "1px solid var(--line)" }}>
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>{s.submitter_name} <span className="muted" style={{ fontWeight: 400 }}>· {s.submitter_email}</span></div>
-                    {f.fields.map((field) => (
-                      <div key={field.id} style={{ marginTop: 6, fontSize: 13 }}>
-                        <span className="muted">{field.label}: </span>{s.answers[field.id] || "—"}
-                      </div>
-                    ))}
+      {tab === "requests" && (
+        <div style={{ display: "grid", gap: 12 }}>
+          {projectRequests?.length === 0 && <p className="muted">No project requests yet.</p>}
+          {projectRequests?.map((r) => (
+            <div key={r.id} className="card">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <ClipboardList size={16} />
+                    <span style={{ fontWeight: 600 }}>{r.project_name}</span>
+                    <span className={`pill ${r.status === "pending" ? "" : r.status === "accepted" ? "status-done" : "approval-needs_changes"}`}>
+                      {r.status}
+                    </span>
                   </div>
-                ))}
+                  <p className="muted" style={{ marginTop: 6 }}>from {r.client_name}</p>
+                  <div style={{ marginTop: 10, fontSize: 13, display: "grid", gap: 4 }}>
+                    {r.business_name && <div><span className="muted">Business: </span>{r.business_name}</div>}
+                    {r.requirements && <div><span className="muted">Requirements: </span>{r.requirements}</div>}
+                    {r.deadline && <div><span className="muted">Deadline: </span>{r.deadline}</div>}
+                    {r.budget && <div><span className="muted">Budget: </span>{r.budget}</div>}
+                  </div>
+                </div>
+                {r.status === "pending" && (
+                  <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                    <button className="btn" onClick={() => review(r.id, true)}><Check size={13} /> Accept</button>
+                    <button className="btn secondary" onClick={() => review(r.id, false)}><X size={13} /> Reject</button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        ))}
-      </div>
+            </div>
+          ))}
+        </div>
+      )}
     </Shell>
   );
 }

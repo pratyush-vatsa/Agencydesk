@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Building2, Send, RefreshCw } from "lucide-react";
+import { Building2, Send, RefreshCw, MessageSquare } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
+import ClientLogPanel from "../components/ClientLogPanel";
 
 export default function ClientsAndInvites() {
   const { session } = useAuth();
@@ -15,6 +16,7 @@ export default function ClientsAndInvites() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("agency_member");
   const [inviteClientId, setInviteClientId] = useState("");
+  const [activeClientLog, setActiveClientLog] = useState(null);
 
   async function load() {
     try {
@@ -85,7 +87,14 @@ export default function ClientsAndInvites() {
 
       <div className="section-title" style={{ marginTop: 0 }}><Building2 size={13} style={{ verticalAlign: -2 }} /> Clients</div>
       <div className="card" style={{ marginBottom: 24 }}>
-        {clients.map((c) => <div key={c.id} style={{ padding: "8px 0" }}>{c.name}</div>)}
+        {clients.map((c) => (
+          <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0" }}>
+            <span>{c.name}</span>
+            <button className="btn secondary" onClick={() => setActiveClientLog(c)}>
+              <MessageSquare size={13} /> Messages & log
+            </button>
+          </div>
+        ))}
         {clients.length === 0 && <p className="muted">No clients yet.</p>}
         <form onSubmit={createClient} style={{ display: "flex", gap: 10, marginTop: 12 }}>
           <input placeholder="New client company name" required value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1, border: "1.5px solid var(--line)", borderRadius: 8, padding: "9px 12px" }} />
@@ -142,6 +151,9 @@ export default function ClientsAndInvites() {
         Otherwise, copy the link above and send it yourself, or open it in your own browser to
         simulate the invited person accepting.
       </p>
+      {activeClientLog && (
+        <ClientLogPanel client={activeClientLog} onClose={() => setActiveClientLog(null)} />
+      )}
     </Shell>
   );
 }

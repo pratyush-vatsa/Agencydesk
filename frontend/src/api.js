@@ -51,11 +51,18 @@ export const api = {
 
   listIntakeForms: (token) => request("/intake-forms", { token }),
   createIntakeForm: (token, body) => request("/intake-forms", { method: "POST", token, body }),
-  listIntakeSubmissions: (token, formId) => request(`/intake-forms/${formId}/submissions`, { token }),
-  toggleIntakeForm: (token, formId) => request(`/intake-forms/${formId}/deactivate`, { method: "PATCH", token }),
-  getPublicIntakeForm: (publicToken) => request(`/public/intake-forms/${publicToken}`),
-  submitPublicIntakeForm: (publicToken, body) =>
-    request(`/public/intake-forms/${publicToken}/submit`, { method: "POST", body }),
+  sendFormToClient: (token, clientId, formId) =>
+    request(`/clients/${clientId}/form-requests`, { method: "POST", token, body: { form_id: formId } }),
+  listClientFormRequests: (token, clientId) => request(`/clients/${clientId}/form-requests`, { token }),
+  listMyFormRequests: (token) => request("/my/form-requests", { token }),
+  submitFormRequest: (token, formRequestId, answers) =>
+    request(`/form-requests/${formRequestId}/submit`, { method: "POST", token, body: { answers } }),
+  listProjectRequests: (token) => request("/project-requests", { token }),
+  acceptProjectRequest: (token, id) => request(`/project-requests/${id}/accept`, { method: "POST", token }),
+  rejectProjectRequest: (token, id) => request(`/project-requests/${id}/reject`, { method: "POST", token }),
+  getClientLog: (token, clientId) => request(`/clients/${clientId}/log`, { token }),
+  postClientLogMessage: (token, clientId, body) =>
+    request(`/clients/${clientId}/log`, { method: "POST", token, body: { body } }),
 
   listTasks: (token, projectId) => request(`/projects/${projectId}/tasks`, { token }),
   createTask: (token, projectId, body) => request(`/projects/${projectId}/tasks`, { method: "POST", token, body }),

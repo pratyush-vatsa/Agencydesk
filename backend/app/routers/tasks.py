@@ -5,7 +5,9 @@ from .. import models, schemas
 from ..database import get_db
 from ..deps import get_session, require_agency_staff, SessionContext, assignable_project_ids
 from ..access import get_task_or_404
-from ..notifications import notify_task_assigned
+from ..notifications import (
+    notify_task_assigned, notify_task_created, notify_task_status_changed, notify_task_priority_changed,
+)
 from .projects import _get_project_or_404
 
 router = APIRouter(tags=["tasks"])
@@ -48,8 +50,11 @@ def create_task(project_id: str, body: schemas.TaskCreate,
     db.add(task)
     db.commit()
     db.refresh(task)
+    notify_task_created(db, agency_id=session.agency_id, task=task, project=project,
+                         actor_user_id=session.user_id)
     notify_task_assigned(db, agency_id=session.agency_id, assignee_user_id=task.assignee_user_id,
-                          task_title=task.title, project_id=project.id, task_id=task.id)
+                          task_title=task.title, project_id=project.id, task_id=task.id,
+                          actor_user_id=session.user_id)
     db.commit()
     return task
 
@@ -76,13 +81,24 @@ def update_task(task_id: str, body: schemas.TaskUpdate,
             }[field])(data[field])
 
     previous_assignee = task.assignee_user_id
+    previous_status = task.status
+    previous_priority = task.priority
     for k, v in data.items():
         setattr(task, k, v)
     db.commit()
     db.refresh(task)
 
+    project = db.query(models.Project).get(task.project_id)
+
     if "assignee_user_id" in data and task.assignee_user_id and task.assignee_user_id != previous_assignee:
         notify_task_assigned(db, agency_id=session.agency_id, assignee_user_id=task.assignee_user_id,
-                              task_title=task.title, project_id=task.project_id, task_id=task.id)
-        db.commit()
+                              task_title=task.title, project_id=task.project_id, task_id=task.id,
+                              actor_user_id=session.user_id)
+    if "status" in data and task.status != previous_status:
+        notify_task_status_changed(db, agency_id=session.agency_id, task=task, project=project,
+                                    actor_user_id=session.user_id)
+    if "priority" in data and task.priority != previous_priority:
+        notify_task_priority_changed(db, agency_id=session.agency_id, task=task, project=project,
+                                      actor_user_id=session.user_id)
+    db.commit()
     return task

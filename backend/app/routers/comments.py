@@ -38,37 +38,15 @@ def create_comment(task_id: str, body: schemas.CommentCreate,
     db.commit()
     db.refresh(comment)
 
-    # Notify: the task's assignee (if someone else posted), and - only for
-    # client-visible comments - the client contacts who can actually see this
-    # thread. A client's own comment additionally pings the agency's admins,
-    # since nobody on the agency side is otherwise "assigned" to notice it.
+    # Notify: assigned agency_member + admins always; client contacts only
+    # for a client-visible comment. A client's own comment is itself routed
+    # to the assigned member + admins by the same call - see
+    # notify_comment_posted for exactly who gets what.
     author = db.query(models.User).get(session.user_id)
-    recipients = []
-    if task.assignee_user_id:
-        recipients.append(task.assignee_user_id)
-    if visibility == models.Visibility.client_visible:
-        project = db.query(models.Project).get(task.project_id)
-        client_contacts = (
-            db.query(models.ClientMembership.user_id)
-            .filter(models.ClientMembership.client_id == project.client_id,
-                    models.ClientMembership.status == models.MembershipStatus.active)
-            .all()
-        )
-        recipients += [r[0] for r in client_contacts]
-    if session.role == "client_user":
-        admins = (
-            db.query(models.AgencyMembership.user_id)
-            .filter(models.AgencyMembership.agency_id == session.agency_id,
-                    models.AgencyMembership.role == models.AgencyRole.agency_admin,
-                    models.AgencyMembership.status == models.MembershipStatus.active)
-            .all()
-        )
-        recipients += [r[0] for r in admins]
-
+    project = db.query(models.Project).get(task.project_id)
     notify_comment_posted(
-        db, agency_id=session.agency_id, recipient_user_ids=recipients,
-        author_name=author.name, task_title=task.title, project_id=task.project_id,
-        task_id=task.id, exclude_user_id=session.user_id,
+        db, agency_id=session.agency_id, task=task, project=project, author=author,
+        body_text=body.body, visibility=visibility, actor_user_id=session.user_id,
     )
     db.commit()
     return comment

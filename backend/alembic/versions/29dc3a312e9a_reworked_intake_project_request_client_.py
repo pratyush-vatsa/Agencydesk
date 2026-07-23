@@ -1,8 +1,8 @@
-"""initial schema
+"""reworked intake/project-request/client-log flow
 
-Revision ID: cb20d76c299a
+Revision ID: 29dc3a312e9a
 Revises: 
-Create Date: 2026-07-22 07:22:54.043571
+Create Date: 2026-07-23 07:40:11.023045
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'cb20d76c299a'
+revision: str = '29dc3a312e9a'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -56,6 +56,46 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('id', 'agency_id', name='uq_client_id_agency')
     )
+    op.create_table('intake_forms',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('title', sa.String(), nullable=False),
+    sa.Column('description', sa.Text(), nullable=True),
+    sa.Column('kind', sa.String(), nullable=False),
+    sa.Column('fields', sa.JSON(), nullable=False),
+    sa.Column('created_by_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
+    sa.ForeignKeyConstraint(['created_by_user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('id', 'agency_id', name='uq_intake_form_id_agency')
+    )
+    op.create_table('notifications',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('type', sa.String(), nullable=False),
+    sa.Column('title', sa.String(), nullable=False),
+    sa.Column('body', sa.String(), nullable=True),
+    sa.Column('project_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('task_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('read_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_table('client_log_entries',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('client_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('type', sa.String(), nullable=False),
+    sa.Column('author_user_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('body', sa.Text(), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['author_user_id'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['client_id', 'agency_id'], ['clients.id', 'clients.agency_id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
     op.create_table('client_memberships',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
@@ -67,6 +107,21 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('user_id', 'client_id', name='uq_client_membership_user_client')
+    )
+    op.create_table('form_requests',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('client_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('form_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('status', sa.String(), nullable=False),
+    sa.Column('sent_by_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('submitted_at', sa.DateTime(timezone=True), nullable=True),
+    sa.ForeignKeyConstraint(['client_id', 'agency_id'], ['clients.id', 'clients.agency_id'], ),
+    sa.ForeignKeyConstraint(['form_id', 'agency_id'], ['intake_forms.id', 'intake_forms.agency_id'], ),
+    sa.ForeignKeyConstraint(['sent_by_user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('id', 'agency_id', name='uq_form_request_id_agency')
     )
     op.create_table('invites',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
@@ -98,6 +153,18 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('id', 'agency_id', name='uq_project_id_agency')
     )
+    op.create_table('intake_form_submissions',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('form_request_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('submitted_by_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('answers', sa.JSON(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['form_request_id', 'agency_id'], ['form_requests.id', 'form_requests.agency_id'], ),
+    sa.ForeignKeyConstraint(['submitted_by_user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('id', 'agency_id', name='uq_submission_id_agency')
+    )
     op.create_table('project_assignments',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -120,6 +187,7 @@ def upgrade() -> None:
     sa.Column('assignee_user_id', sa.UUID(as_uuid=False), nullable=True),
     sa.Column('due_date', sa.Date(), nullable=True),
     sa.Column('visibility', sa.Enum('internal', 'client_visible', name='visibility'), nullable=False),
+    sa.Column('due_reminder_sent_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['assignee_user_id'], ['users.id'], ),
     sa.ForeignKeyConstraint(['project_id', 'agency_id'], ['projects.id', 'projects.agency_id'], ),
@@ -155,6 +223,36 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['uploaded_by_user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
+    op.create_table('intake_submission_files',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('submission_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('filename', sa.String(), nullable=False),
+    sa.Column('storage_path', sa.String(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['submission_id', 'agency_id'], ['intake_form_submissions.id', 'intake_form_submissions.agency_id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_table('project_requests',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('client_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('submission_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('project_name', sa.String(), nullable=False),
+    sa.Column('business_name', sa.String(), nullable=True),
+    sa.Column('requirements', sa.Text(), nullable=True),
+    sa.Column('deadline', sa.String(), nullable=True),
+    sa.Column('budget', sa.String(), nullable=True),
+    sa.Column('status', sa.String(), nullable=False),
+    sa.Column('reviewed_by_user_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('reviewed_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('created_project_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['client_id', 'agency_id'], ['clients.id', 'clients.agency_id'], ),
+    sa.ForeignKeyConstraint(['reviewed_by_user_id'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['submission_id', 'agency_id'], ['intake_form_submissions.id', 'intake_form_submissions.agency_id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
     op.create_table('time_entries',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -174,15 +272,22 @@ def upgrade() -> None:
 def downgrade() -> None:
     # ### commands auto generated by Alembic - please adjust! ###
     op.drop_table('time_entries')
+    op.drop_table('project_requests')
+    op.drop_table('intake_submission_files')
     op.drop_table('file_attachments')
     op.drop_table('comments')
     op.drop_table('tasks')
     op.drop_table('project_assignments')
+    op.drop_table('intake_form_submissions')
     op.drop_table('projects')
     op.drop_index('uq_pending_invite_slot', table_name='invites', postgresql_where=sa.text("status = 'pending'"))
     op.drop_index(op.f('ix_invites_token'), table_name='invites')
     op.drop_table('invites')
+    op.drop_table('form_requests')
     op.drop_table('client_memberships')
+    op.drop_table('client_log_entries')
+    op.drop_table('notifications')
+    op.drop_table('intake_forms')
     op.drop_table('clients')
     op.drop_table('agency_memberships')
     op.drop_index(op.f('ix_users_email'), table_name='users')

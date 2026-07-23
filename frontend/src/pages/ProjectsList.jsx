@@ -1,15 +1,21 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, FolderKanban } from "lucide-react";
+import { Plus, FolderKanban, ClipboardList } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
+import FormFillModal from "../components/FormFillModal";
+import ClientLogPanel from "../components/ClientLogPanel";
 
 export default function ProjectsList() {
   const { session } = useAuth();
   const [projects, setProjects] = useState(null);
   const [clients, setClients] = useState([]);
+  const [pendingForms, setPendingForms] = useState([]);
+  const [activeFormRequest, setActiveFormRequest] = useState(null);
+  const [showLog, setShowLog] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [showNew, setShowNew] = useState(false);
   const [name, setName] = useState("");
   const [clientId, setClientId] = useState("");
@@ -21,6 +27,8 @@ export default function ProjectsList() {
       setProjects(p);
       if (session.role !== "client_user") {
         setClients(await api.listClients(session.access_token));
+      } else {
+        setPendingForms(await api.listMyFormRequests(session.access_token));
       }
     } catch (err) {
       setError(err.message);
@@ -53,9 +61,30 @@ export default function ProjectsList() {
         {session.role !== "client_user" && (
           <button className="btn" onClick={() => setShowNew((s) => !s)}><Plus size={15} /> New project</button>
         )}
+        {session.role === "client_user" && (
+          <button className="btn secondary" onClick={() => setShowLog(true)}>Message the agency</button>
+        )}
       </div>
 
       {error && <div className="error-banner">{error}</div>}
+      {notice && <div className="card" style={{ marginBottom: 20, borderColor: "var(--accent)" }}>{notice}</div>}
+
+      {session.role === "client_user" && pendingForms.length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <div className="section-title" style={{ marginTop: 0 }}>Forms to fill out</div>
+          <div style={{ display: "grid", gap: 10 }}>
+            {pendingForms.map((fr) => (
+              <div key={fr.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <ClipboardList size={16} />
+                  <span style={{ fontWeight: 600 }}>{fr.form.title}</span>
+                </div>
+                <button className="btn" onClick={() => setActiveFormRequest(fr)}>Fill out</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {showNew && (
         <form className="card" style={{ marginBottom: 24, maxWidth: 420 }} onSubmit={createProject}>
@@ -94,6 +123,21 @@ export default function ProjectsList() {
           </div>
         ))}
       </div>
+
+      {activeFormRequest && (
+        <FormFillModal
+          formRequest={activeFormRequest}
+          onClose={() => setActiveFormRequest(null)}
+          onSubmitted={() => {
+            setActiveFormRequest(null);
+            setNotice("Thanks - your form was submitted.");
+            load();
+          }}
+        />
+      )}
+      {showLog && (
+        <ClientLogPanel client={{ id: session.client_id, name: session.client_name }} onClose={() => setShowLog(false)} />
+      )}
     </Shell>
   );
 }

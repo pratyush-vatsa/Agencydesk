@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..deps import get_session, require_agency_staff, require_agency_admin, SessionContext, assignable_project_ids
+from ..notifications import notify_project_created
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -54,6 +55,8 @@ def create_project(body: schemas.ProjectCreate, session: SessionContext = Depend
     db.add(project)
     db.commit()
     db.refresh(project)
+    notify_project_created(db, agency_id=session.agency_id, project=project, actor_user_id=session.user_id)
+    db.commit()
     return project
 
 

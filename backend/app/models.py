@@ -225,6 +225,7 @@ class Task(Base):
     assignee_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)
     due_date = Column(Date, nullable=True)
     visibility = Column(Enum(Visibility), nullable=False, default=Visibility.internal)
+    due_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -319,35 +320,56 @@ class Invite(Base):
 
 
 # ---------------------------------------------------------------------------
-# Bonus: client intake forms
+# Bonus: client intake -> project requests, and a per-client activity log
 # ---------------------------------------------------------------------------
+#
+# The real flow this models: an admin invites a client -> client accepts and
+# gets an account -> admin gets notified -> admin SENDS a form to that
+# specific client (the built-in "Project Request" template, or a custom one
+# they build) -> the client fills it out INSIDE their portal (they're
+# authenticated - there is no public/anonymous link anywhere in this flow)
+# -> submitting the built-in template auto-creates a ProjectRequest that
+# only admins can see and accept/reject -> accepting creates a real Project.
+# Every step of this (form sent, submitted, accepted/rejected) plus any
+# freeform messages between agency staff and the client are recorded as one
+# ordered timeline per client (ClientLogEntry) - a lightweight CRM log.
 
 class IntakeForm(Base):
-    """
-    A form an agency builds once and shares as a public link. Whoever fills
-    it out does NOT need an AgencyDesk account - the submit endpoint is
-    intentionally public (see routers/intake_forms.py), gated only by the
-    unguessable public_token, the same pattern invites already use.
-    """
+    """A reusable form TEMPLATE the agency owns - not tied to any one client.
+    Every agency gets one built-in template (kind='project_request') seeded
+    automatically; admins can also build fully custom templates."""
     __tablename__ = "intake_forms"
     id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
     agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
-    # Nullable: a form can be aimed at an existing Client (pre-filled context)
-    # OR be a general "new client intake" link with no Client yet - the
-    # agency links the submission to a Client afterward if one gets created.
-    client_id = Column(UUID(as_uuid=False), nullable=True)
     title = Column(String, nullable=False)
     description = Column(Text, nullable=True)
-    # List of {"id": "q1", "label": "...", "type": "text|textarea|select", "options": [...]}
+    kind = Column(String, nullable=False, default="custom")  # "project_request" | "custom"
+    # List of {"id": "project_name", "label": "...", "type": "text|textarea|select|file", "options": [...]}
     fields = Column(JSON, nullable=False)
-    public_token = Column(String, nullable=False, unique=True, index=True)
-    is_active = Column(Boolean, nullable=False, default=True)
     created_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
-        ForeignKeyConstraint(["client_id", "agency_id"], ["clients.id", "clients.agency_id"]),
         UniqueConstraint("id", "agency_id", name="uq_intake_form_id_agency"),
+    )
+
+
+class FormRequest(Base):
+    """One instance of 'this template, sent to this client, right now'."""
+    __tablename__ = "form_requests"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    client_id = Column(UUID(as_uuid=False), nullable=False)
+    form_id = Column(UUID(as_uuid=False), nullable=False)
+    status = Column(String, nullable=False, default="pending")  # pending | submitted
+    sent_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["client_id", "agency_id"], ["clients.id", "clients.agency_id"]),
+        ForeignKeyConstraint(["form_id", "agency_id"], ["intake_forms.id", "intake_forms.agency_id"]),
+        UniqueConstraint("id", "agency_id", name="uq_form_request_id_agency"),
     )
 
 
@@ -355,15 +377,79 @@ class IntakeFormSubmission(Base):
     __tablename__ = "intake_form_submissions"
     id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
     agency_id = Column(UUID(as_uuid=False), nullable=False)
-    form_id = Column(UUID(as_uuid=False), nullable=False)
-    submitter_name = Column(String, nullable=False)
-    submitter_email = Column(String, nullable=False)
-    # {"q1": "answer text", "q2": "answer text", ...} keyed by field id
+    form_request_id = Column(UUID(as_uuid=False), nullable=False)
+    submitted_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    # {"project_name": "...", "budget": "...", ...} keyed by field id
     answers = Column(JSON, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
-        ForeignKeyConstraint(["form_id", "agency_id"], ["intake_forms.id", "intake_forms.agency_id"]),
+        ForeignKeyConstraint(["form_request_id", "agency_id"], ["form_requests.id", "form_requests.agency_id"]),
+        UniqueConstraint("id", "agency_id", name="uq_submission_id_agency"),
+    )
+
+
+class ProjectRequest(Base):
+    """Auto-created when a 'project_request'-kind form is submitted. Visible
+    and actionable (accept/reject) by admins only - agency_members and the
+    client itself don't see this review step."""
+    __tablename__ = "project_requests"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    client_id = Column(UUID(as_uuid=False), nullable=False)
+    submission_id = Column(UUID(as_uuid=False), nullable=False)
+    project_name = Column(String, nullable=False)
+    business_name = Column(String, nullable=True)
+    requirements = Column(Text, nullable=True)
+    deadline = Column(String, nullable=True)
+    budget = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="pending")  # pending | accepted | rejected
+    reviewed_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    created_project_id = Column(UUID(as_uuid=False), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["client_id", "agency_id"], ["clients.id", "clients.agency_id"]),
+        ForeignKeyConstraint(["submission_id", "agency_id"],
+                              ["intake_form_submissions.id", "intake_form_submissions.agency_id"]),
+    )
+
+
+class ClientLogEntry(Base):
+    """The unified, ordered timeline for one client: system events (form
+    sent/submitted, request accepted/rejected) and freeform chat messages
+    between agency staff and the client, all in one place - 'more like
+    structured chats' than a plain comment thread."""
+    __tablename__ = "client_log_entries"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    client_id = Column(UUID(as_uuid=False), nullable=False)
+    type = Column(String, nullable=False)  # message | form_sent | form_submitted | project_request_accepted | project_request_rejected
+    author_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)  # null = system
+    body = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["client_id", "agency_id"], ["clients.id", "clients.agency_id"]),
+    )
+
+
+class IntakeSubmissionFile(Base):
+    """'Upload Brand Assets' on the project-request form - real files,
+    stored the same way task FileAttachments are (disk, namespaced), just
+    keyed by submission instead of task."""
+    __tablename__ = "intake_submission_files"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    submission_id = Column(UUID(as_uuid=False), nullable=False)
+    filename = Column(String, nullable=False)
+    storage_path = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["submission_id", "agency_id"],
+                              ["intake_form_submissions.id", "intake_form_submissions.agency_id"]),
     )
 
 

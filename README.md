@@ -86,14 +86,14 @@ source venv/bin/activate
 DATABASE_URL=postgresql://postgres:postgres@localhost/agencydesk_test pytest tests/ -v
 ```
 
-25 tests, organized by the edge cases the assignment calls out:
+27 tests, organized by the edge cases the assignment calls out:
 
 - `test_tenant_isolation.py` — cross-tenant reads/writes always 404, never leak via list endpoints
 - `test_client_visibility.py` — internal content is blocked on every path (list, direct fetch, comments, files, dashboard aggregation), and client-authored comments can't be smuggled in as internal
 - `test_identity.py` — one email, two agencies, two different roles, one login
 - `test_invites.py` — resending an invite reuses the row instead of duplicating it; accepting the same invite twice is rejected the second time; accepting a second agency's invite reuses an existing identity
 - `test_member_removal.py` — unassigning/removing a team member auto-clears their task assignments with an audit trail, and a removed member loses access
-- `test_bonus_features.py` — intake form submissions work fully unauthenticated and stay tenant-isolated; notifications are generated correctly and never leak across agencies even for a person with staff access in two of them
+- `test_bonus_features.py` — notifications are generated correctly and never leak across agencies even for a person with staff access in two of them; the full send-form → client-submits → admin-reviews → project-created lifecycle, with tenant isolation on the project-request queue and the client activity log
 
 ## Troubleshooting
 
@@ -166,25 +166,41 @@ tracking, file uploads with client approval, per-project dashboards,
 multi-tenancy & the three roles, all five required edge cases, and both
 bonus features:
 
-- **Client intake forms** - agency admins build a form (`/intake-forms`)
-  with dynamic questions, get a public link (`/intake/{token}`), and anyone
-  can fill it out with **no AgencyDesk account at all** - the public
-  endpoints (`GET/POST /public/intake-forms/{token}...`) are deliberately
-  unauthenticated, gated only by the unguessable token, the same pattern
-  invites already use. Submissions land back with the agency, tied to a
-  `Client` if the form was created for one. Covered by
-  `tests/test_bonus_features.py`, including that a fully anonymous request
-  with zero auth headers can read and submit the form, and that one
-  agency's form/submissions are unreachable from another agency's session.
-- **Automations & notifications** - four concrete triggers, wired directly
-  into the exact code paths that cause them (see `app/notifications.py`):
-  a task being assigned, a comment landing on a task you're
-  connected to (respecting the same client-visibility rule as everything
-  else), a file's approval status changing, and an invite being accepted.
-  Surfaced as an in-app notification bell with an unread count. Tested for
-  the same tenant-isolation guarantee as everything else: the same person
-  being staff in two agencies never sees Agency A's notifications while in
-  an Agency B session.
+- **Client intake -> project requests** - not a public link. The real
+  flow: an admin invites a client -> the client accepts and gets portal
+  access -> the admin is notified specifically that a client account was
+  created -> the admin sends a form to that client from inside the app
+  (`/intake-forms`) - either the built-in "New Project Request" template
+  (Project Name, Business Name, Requirements, Deadline, Budget, Brand
+  Assets) or a fully custom one they build -> the client fills it out
+  **inside their authenticated portal** (`GET/POST /my/form-requests`,
+  `/form-requests/{id}/submit`) -> submitting the default template
+  auto-creates a `ProjectRequest` that **only admins can see and
+  accept/reject** (`/project-requests`) -> accepting creates a real
+  `Project`. Every step (form sent, submitted, request accepted/rejected)
+  plus any freeform messages between staff and the client are recorded on
+  one ordered per-client timeline (`ClientLogEntry`, `/clients/{id}/log`) -
+  a structured chat/CRM log, not just a comment thread. Covered by
+  `tests/test_bonus_features.py`: the full lifecycle end-to-end, a client
+  blocked from submitting another client's form, agency_members correctly
+  blocked from the project-request review queue, and the client log's
+  tenant isolation.
+- **Automations & notifications** - a real trigger matrix wired directly
+  into the exact code paths that cause each event (see
+  `app/notifications.py`): task assigned, task status changed (client
+  learns when a client-visible task is marked done), task priority changed
+  (client-visible only), new task/project created, a comment landing on a
+  task you're connected to (respecting the same client-visibility rule as
+  everything else), a file's approval status changing, an invite being
+  accepted, a client account being created, a form being sent/submitted, a
+  project request being reviewed, and a due-date reminder that runs on an
+  hourly background loop (not tied to any request) with a dedup flag so it
+  never double-sends. Admins are notified about everything happening in
+  their agency via a generic fan-out every trigger calls. Surfaced as an
+  in-app notification bell polling every few seconds. Tested for the same
+  tenant-isolation guarantee as everything else: the same person being
+  staff in two agencies never sees Agency A's notifications while in an
+  Agency B session.
 
 The Gantt/timeline view was left as discuss-only per the assignment's scope
 — a timeline view would just be a read model over `tasks.due_date`/
