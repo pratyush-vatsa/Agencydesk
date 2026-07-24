@@ -183,6 +183,39 @@ def notify_project_created(db: Session, *, agency_id: str, project, actor_user_i
                    data={"project_id": project.id, "name": project.name})
 
 
+def notify_project_due_date_changed(db: Session, *, agency_id: str, project, actor_user_id: str, previous_due_date):
+    """
+    A project's expected due date has no internal/client-visible split -
+    the client sees it the same as staff do - so this notifies EVERYONE
+    with access to the project: admins, every assigned staff member, and
+    every client contact, not just admins the way a purely-internal change
+    would.
+    """
+    actor = _name(db, actor_user_id)
+    new_due = project.due_date.isoformat() if project.due_date else None
+    old_due = previous_due_date.isoformat() if previous_due_date else None
+    title = (f"\"{project.name}\"'s expected due date is now {new_due}" if new_due
+             else f"\"{project.name}\"'s expected due date was cleared")
+    detail = {"actor": actor, "project": project.name, "from": old_due, "to": new_due}
+
+    notify_admins(db, agency_id=agency_id, title=title, project_id=project.id,
+                  exclude_user_id=actor_user_id, detail=detail)
+
+    assigned_user_ids = {
+        r[0] for r in db.query(models.ProjectAssignment.user_id)
+        .filter(models.ProjectAssignment.project_id == project.id).all()
+    }
+    for uid in assigned_user_ids:
+        if uid == actor_user_id:
+            continue
+        _create(db, agency_id=agency_id, user_id=uid, type="project_due_date_changed",
+                title=title, project_id=project.id, detail=detail)
+
+    for uid in _client_contact_user_ids(db, project.client_id):
+        _create(db, agency_id=agency_id, user_id=uid, type="project_due_date_changed",
+                title=title, project_id=project.id, detail=detail)
+
+
 def notify_project_member_assigned(db: Session, *, agency_id: str, project, member_user_id: str,
                                     actor_user_id: str):
     actor = _name(db, actor_user_id)

@@ -22,6 +22,8 @@ export default function ProjectsList() {
   const [name, setName] = useState("");
   const [clientId, setClientId] = useState("");
   const [templateId, setTemplateId] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const navigate = useNavigate();
 
   async function load(silent = false) {
@@ -49,12 +51,14 @@ export default function ProjectsList() {
     e.preventDefault();
     try {
       if (templateId) {
-        await api.instantiateTemplate(session.access_token, templateId, clientId, name);
+        await api.instantiateTemplate(session.access_token, templateId, clientId, name, startDate, dueDate);
       } else {
-        await api.createProject(session.access_token, { name, client_id: clientId });
+        await api.createProject(session.access_token, {
+          name, client_id: clientId, start_date: startDate || null, due_date: dueDate || null,
+        });
       }
       setShowNew(false);
-      setName(""); setTemplateId("");
+      setName(""); setTemplateId(""); setStartDate(""); setDueDate("");
       load();
     } catch (err) {
       setError(err.message);
@@ -121,8 +125,26 @@ export default function ProjectsList() {
                 <option value="">Blank project</option>
                 {templates.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.task_count} tasks)</option>)}
               </select>
+              {templateId && (
+                <p className="field-hint">
+                  Every task's start/due dates are calculated relative to the start date below.
+                </p>
+              )}
             </div>
           )}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="field">
+              <label>Start date</label>
+              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Expected due date</label>
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            </div>
+          </div>
+          <p className="field-hint" style={{ marginBottom: 12 }}>
+            Both dates are visible to the client - if you change the due date later, they'll be notified.
+          </p>
           <button className="btn">Create project</button>
         </form>
       )}
@@ -146,6 +168,12 @@ export default function ProjectsList() {
                 <span className="pill" style={{ marginTop: 4, display: "inline-block" }}>{p.client_name}</span>
               )}
               {p.description && <p className="muted" style={{ marginTop: 4 }}>{p.description}</p>}
+              {(p.start_date || p.due_date) && (
+                <p className="muted" style={{ marginTop: 4, fontSize: 11.5 }}>
+                  {p.start_date && `Starts ${p.start_date}`}{p.start_date && p.due_date && " · "}
+                  {p.due_date && `Due ${p.due_date}`}
+                </p>
+              )}
             </div>
             {session.role === "client_user" && (
               <button className="btn secondary" style={{ alignSelf: "flex-start" }}

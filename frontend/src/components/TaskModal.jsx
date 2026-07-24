@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Paperclip, Clock, Send, X, Pencil, Check, Play, Square, Link2, GitBranch, Plus } from "lucide-react";
+import { Download, Paperclip, Clock, Send, X, Pencil, Check, Play, Square, Link2, GitBranch, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 
@@ -180,6 +180,13 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
     } catch (err) { setError(err.message); }
   }
 
+  async function deleteSubtask(subtaskId) {
+    try {
+      await api.deleteTask(session.access_token, subtaskId);
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
   async function addDependency(e) {
     e.preventDefault();
     if (!dependsOnId) return;
@@ -220,6 +227,7 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
               <span className={`vis-tag ${task.visibility}`}>{task.visibility === "client_visible" ? "Client-visible" : "Internal"}</span>
               <span className={`pill priority-${task.priority}`}>{task.priority}</span>
               {task.due_date && <span className="pill">Due {task.due_date}</span>}
+              {task.start_date && <span className="pill">Starts {task.start_date}</span>}
               <span className="pill">{task.assignee_user_id ? memberName(task.assignee_user_id) : "Unassigned"}</span>
               {task.parent_task_id && <span className="pill">Subtask</span>}
             </div>
@@ -240,7 +248,7 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
             {canWriteFully && (
               <>
                 <div className="section-title">Details</div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
                   <div className="field">
                     <label>Priority</label>
                     <select value={task.priority} onChange={(e) => updateField("priority", e.target.value)}>
@@ -249,6 +257,10 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
                       <option value="high">High</option>
                       <option value="urgent">Urgent</option>
                     </select>
+                  </div>
+                  <div className="field">
+                    <label>Start date</label>
+                    <input type="date" value={task.start_date || ""} onChange={(e) => updateField("start_date", e.target.value)} />
                   </div>
                   <div className="field">
                     <label>Due date</label>
@@ -317,13 +329,23 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
             )}
 
             <div className="section-title">Subtasks</div>
-            {subtasks.map((s) => (
-              <div key={s.id} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
-                <span>{s.title}</span>
-                <span className={`pill status-${s.status}`} style={{ fontSize: 10 }}>{s.status.replace("_", " ")}</span>
-              </div>
-            ))}
-            {subtasks.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>No subtasks yet.</p>}
+            <div style={{ marginLeft: 4, borderLeft: "2px solid var(--line)", paddingLeft: 14 }}>
+              {subtasks.map((s) => (
+                <div key={s.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, marginBottom: 8, position: "relative" }}>
+                  <span style={{ position: "absolute", left: -18, top: "50%", width: 12, height: 1, background: "var(--line)" }} />
+                  <span>{s.title}</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span className={`pill status-${s.status}`} style={{ fontSize: 10 }}>{s.status.replace("_", " ")}</span>
+                    {canWriteFully && (
+                      <button className="btn secondary" style={{ padding: "2px 6px" }} onClick={() => deleteSubtask(s.id)}>
+                        <Trash2 size={11} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {subtasks.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>No subtasks yet.</p>}
+            </div>
             {canWriteFully && (
               <form onSubmit={addSubtask} style={{ display: "flex", gap: 8, marginTop: 6 }}>
                 <input value={newSubtaskTitle} onChange={(e) => setNewSubtaskTitle(e.target.value)} placeholder="Add a subtask..."

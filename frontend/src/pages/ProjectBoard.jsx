@@ -23,10 +23,12 @@ export default function ProjectBoard() {
   const [error, setError] = useState("");
   const [showNewTask, setShowNewTask] = useState(false);
   const [showTeam, setShowTeam] = useState(false);
-  const [form, setForm] = useState({ title: "", visibility: "internal", priority: "medium", due_date: "", assignee_user_id: "" });
+  const [form, setForm] = useState({ title: "", visibility: "internal", priority: "medium", start_date: "", due_date: "", assignee_user_id: "" });
   const [activeTaskId, setActiveTaskId] = useState(null);
   const [showMessageClient, setShowMessageClient] = useState(false);
   const [showAutomations, setShowAutomations] = useState(false);
+  const [editingDates, setEditingDates] = useState(false);
+  const [dateForm, setDateForm] = useState({ start_date: "", due_date: "" });
 
   const isAdmin = session.role === "agency_admin";
   const isStaff = session.role !== "client_user";
@@ -73,11 +75,12 @@ export default function ProjectBoard() {
         title: form.title,
         visibility: form.visibility,
         priority: form.priority,
+        start_date: form.start_date || null,
         due_date: form.due_date || null,
         assignee_user_id: form.assignee_user_id || null,
       });
       setShowNewTask(false);
-      setForm({ title: "", visibility: "internal", priority: "medium", due_date: "", assignee_user_id: "" });
+      setForm({ title: "", visibility: "internal", priority: "medium", start_date: "", due_date: "", assignee_user_id: "" });
       load();
     } catch (err) {
       setError(err.message);
@@ -96,6 +99,22 @@ export default function ProjectBoard() {
     } catch (err) { setError(err.message); }
   }
 
+  async function saveDates(e) {
+    e.preventDefault();
+    try {
+      await api.updateProject(session.access_token, projectId, {
+        start_date: dateForm.start_date || null, due_date: dateForm.due_date || null,
+      });
+      setEditingDates(false);
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  function openDateEditor() {
+    setDateForm({ start_date: project.start_date || "", due_date: project.due_date || "" });
+    setEditingDates(true);
+  }
+
   if (!project) return <Shell>{error ? <div className="error-banner">{error}</div> : <p className="muted"><span className="spinner"></span>Loading...</p>}</Shell>;
 
   const unassignedMembers = allMembers.filter(
@@ -108,6 +127,22 @@ export default function ProjectBoard() {
         <div>
           <h1>{project.name}</h1>
           {project.description && <p className="muted" style={{ marginTop: 6 }}>{project.description}</p>}
+          {(project.start_date || project.due_date) && (
+            <p className="muted" style={{ marginTop: 6, fontSize: 12.5 }}>
+              {project.start_date && `Starts ${project.start_date}`}
+              {project.start_date && project.due_date && " · "}
+              {project.due_date && `Expected due ${project.due_date}`}
+              {isAdmin && (
+                <button className="btn secondary" style={{ marginLeft: 10, padding: "2px 8px", fontSize: 11 }}
+                        onClick={openDateEditor}>Edit dates</button>
+              )}
+            </p>
+          )}
+          {!project.start_date && !project.due_date && isAdmin && (
+            <button className="btn secondary" style={{ marginTop: 8, fontSize: 12 }} onClick={openDateEditor}>
+              Set start/due dates
+            </button>
+          )}
         </div>
         <div style={{ display: "flex", gap: 10 }}>
           {isAdmin && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}><Users size={15} /> Team</button>}
@@ -116,6 +151,29 @@ export default function ProjectBoard() {
           {isStaff && <button className="btn" onClick={() => setShowNewTask((s) => !s)}><Plus size={15} /> New task</button>}
         </div>
       </div>
+
+      {editingDates && (
+        <form className="card" style={{ marginBottom: 20, maxWidth: 420 }} onSubmit={saveDates}>
+          <div className="section-title" style={{ marginTop: 0 }}>Project dates</div>
+          <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
+            Both dates are visible to the client. Changing the due date notifies everyone with access to this project.
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="field">
+              <label>Start date</label>
+              <input type="date" value={dateForm.start_date} onChange={(e) => setDateForm({ ...dateForm, start_date: e.target.value })} />
+            </div>
+            <div className="field">
+              <label>Expected due date</label>
+              <input type="date" value={dateForm.due_date} onChange={(e) => setDateForm({ ...dateForm, due_date: e.target.value })} />
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn">Save</button>
+            <button type="button" className="btn secondary" onClick={() => setEditingDates(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
 
       {error && <div className="error-banner">{error}</div>}
 
@@ -164,7 +222,7 @@ export default function ProjectBoard() {
             <label>Title</label>
             <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
             <div className="field">
               <label>Priority</label>
               <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
@@ -173,6 +231,10 @@ export default function ProjectBoard() {
                 <option value="high">High</option>
                 <option value="urgent">Urgent</option>
               </select>
+            </div>
+            <div className="field">
+              <label>Start date</label>
+              <input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
             </div>
             <div className="field">
               <label>Due date</label>
@@ -219,6 +281,7 @@ export default function ProjectBoard() {
                     <span>{t.assignee_user_id ? (memberName(t.assignee_user_id) || "Assigned") : "Unassigned"}</span>
                     {t.due_date && <span>Due {t.due_date}</span>}
                   </div>
+                  {t.start_date && <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>Starts {t.start_date}</div>}
                 </div>
               ))}
             {tasks.filter((t) => t.status === status).length === 0 && <p className="muted" style={{ fontSize: 12 }}>Nothing here</p>}

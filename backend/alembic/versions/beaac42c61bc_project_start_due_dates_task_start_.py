@@ -1,8 +1,8 @@
-"""task deps and subtasks, project templates, timer, recurring tasks, time entry approval, slack, webhooks, api keys, calendar, standups
+"""project start/due dates, task start dates, template dependencies, 10 starter templates
 
-Revision ID: f6f3dc5cb15c
+Revision ID: beaac42c61bc
 Revises: 
-Create Date: 2026-07-24 06:33:13.863447
+Create Date: 2026-07-24 12:57:55.260858
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'f6f3dc5cb15c'
+revision: str = 'beaac42c61bc'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -256,10 +256,12 @@ def upgrade() -> None:
     sa.Column('description', sa.Text(), nullable=True),
     sa.Column('priority', sa.Enum('low', 'medium', 'high', 'urgent', name='taskpriority'), nullable=False),
     sa.Column('visibility', sa.Enum('internal', 'client_visible', name='visibility'), nullable=False),
+    sa.Column('relative_start_days', sa.Integer(), nullable=True),
     sa.Column('relative_due_days', sa.Integer(), nullable=True),
     sa.Column('sort_order', sa.Integer(), nullable=False),
     sa.ForeignKeyConstraint(['template_id', 'agency_id'], ['project_templates.id', 'project_templates.agency_id'], ),
-    sa.PrimaryKeyConstraint('id')
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('id', 'agency_id', name='uq_template_task_id_agency')
     )
     op.create_table('projects',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
@@ -267,6 +269,8 @@ def upgrade() -> None:
     sa.Column('client_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('name', sa.String(), nullable=False),
     sa.Column('description', sa.Text(), nullable=True),
+    sa.Column('start_date', sa.Date(), nullable=True),
+    sa.Column('due_date', sa.Date(), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
     sa.ForeignKeyConstraint(['client_id', 'agency_id'], ['clients.id', 'clients.agency_id'], ),
@@ -312,6 +316,15 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['project_id', 'agency_id'], ['projects.id', 'projects.agency_id'], ),
     sa.PrimaryKeyConstraint('id')
     )
+    op.create_table('project_template_task_dependencies',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('template_task_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('depends_on_template_task_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.ForeignKeyConstraint(['depends_on_template_task_id', 'agency_id'], ['project_template_tasks.id', 'project_template_tasks.agency_id'], ),
+    sa.ForeignKeyConstraint(['template_task_id', 'agency_id'], ['project_template_tasks.id', 'project_template_tasks.agency_id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
     op.create_table('recurring_task_templates',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -343,6 +356,7 @@ def upgrade() -> None:
     sa.Column('status', sa.Enum('todo', 'in_progress', 'in_review', 'done', name='taskstatus'), nullable=False),
     sa.Column('priority', sa.Enum('low', 'medium', 'high', 'urgent', name='taskpriority'), nullable=False),
     sa.Column('assignee_user_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('start_date', sa.Date(), nullable=True),
     sa.Column('due_date', sa.Date(), nullable=True),
     sa.Column('visibility', sa.Enum('internal', 'client_visible', name='visibility'), nullable=False),
     sa.Column('due_reminder_sent_at', sa.DateTime(timezone=True), nullable=True),
@@ -470,6 +484,7 @@ def downgrade() -> None:
     op.drop_table('comments')
     op.drop_table('tasks')
     op.drop_table('recurring_task_templates')
+    op.drop_table('project_template_task_dependencies')
     op.drop_table('project_standups')
     op.drop_table('project_assignments')
     op.drop_table('intake_form_submissions')

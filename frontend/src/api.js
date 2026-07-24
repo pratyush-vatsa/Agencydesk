@@ -158,6 +158,7 @@ export const api = {
 
   // ---- subtasks & dependencies ----
   listSubtasks: (token, taskId) => request(`/tasks/${taskId}/subtasks`, { token }),
+  deleteTask: (token, taskId) => request(`/tasks/${taskId}`, { method: "DELETE", token }),
   listDependencies: (token, taskId) => request(`/tasks/${taskId}/dependencies`, { token }),
   createDependency: (token, taskId, dependsOnTaskId) =>
     request(`/tasks/${taskId}/dependencies`, { method: "POST", token, body: { depends_on_task_id: dependsOnTaskId } }),
@@ -169,8 +170,12 @@ export const api = {
   createTemplate: (token, body) => request("/project-templates", { method: "POST", token, body }),
   getTemplate: (token, id) => request(`/project-templates/${id}`, { token }),
   deleteTemplate: (token, id) => request(`/project-templates/${id}`, { method: "DELETE", token }),
-  instantiateTemplate: (token, id, clientId, name) =>
-    request(`/project-templates/${id}/instantiate`, { method: "POST", token, body: { client_id: clientId, name } }),
+  instantiateTemplate: (token, id, clientId, name, startDate, dueDate) =>
+    request(`/project-templates/${id}/instantiate`, {
+      method: "POST", token,
+      body: { client_id: clientId, name, start_date: startDate || null, due_date: dueDate || null },
+    }),
+  updateProject: (token, id, body) => request(`/projects/${id}`, { method: "PATCH", token, body }),
 
   // ---- timer ----
   getActiveTimer: (token) => request("/timer/active", { token }),

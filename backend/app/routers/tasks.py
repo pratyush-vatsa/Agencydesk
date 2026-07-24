@@ -1,3 +1,4 @@
+from datetime import date as date_type
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -13,6 +14,30 @@ from ..notifications import (
 from .projects import _get_project_or_404
 
 router = APIRouter(tags=["tasks"])
+
+
+def _check_dependency_gate(db: Session, session: SessionContext, task: models.Task):
+    """
+    'A dependent task can't be started before the task it depends on
+    reaches its due date' - checked at the moment a task is moved OUT of
+    todo (i.e. actually started), not on every subsequent status change.
+    A blocking task with no due date at all imposes no date constraint -
+    there's nothing to wait for by date in that case.
+    """
+    blockers = (
+        db.query(models.TaskDependency, models.Task)
+        .join(models.Task, models.TaskDependency.depends_on_task_id == models.Task.id)
+        .filter(models.TaskDependency.task_id == task.id, models.TaskDependency.agency_id == session.agency_id)
+        .all()
+    )
+    today = date_type.today()
+    for _dep, blocker in blockers:
+        if blocker.due_date and today < blocker.due_date:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"Can't start \"{task.title}\" yet - it depends on \"{blocker.title}\", "
+                f"which isn't due until {blocker.due_date.isoformat()}.",
+            )
 
 
 @router.get("/projects/{project_id}/tasks", response_model=list[schemas.TaskOut])
@@ -51,7 +76,7 @@ def create_task(project_id: str, body: schemas.TaskCreate,
     task = models.Task(
         agency_id=session.agency_id, project_id=project.id, title=body.title,
         description=body.description, priority=models.TaskPriority(body.priority),
-        due_date=body.due_date, visibility=models.Visibility(body.visibility),
+        start_date=body.start_date, due_date=body.due_date, visibility=models.Visibility(body.visibility),
         assignee_user_id=body.assignee_user_id, parent_task_id=body.parent_task_id,
     )
     db.add(task)
@@ -95,6 +120,11 @@ def update_task(task_id: str, body: schemas.TaskUpdate,
     previous_status = task.status
     previous_priority = task.priority
     previous_due_date = task.due_date
+
+    if ("status" in data and data["status"] != models.TaskStatus.todo
+            and previous_status == models.TaskStatus.todo):
+        _check_dependency_gate(db, session, task)
+
     for k, v in data.items():
         setattr(task, k, v)
 
@@ -230,5 +260,33 @@ def delete_dependency(task_id: str, dependency_id: str,
     if not dep:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Dependency not found")
     db.delete(dep)
+    db.commit()
+    return {"status": "deleted"}
+
+
+@router.delete("/tasks/{task_id}")
+def delete_task(task_id: str, session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+    """
+    Deleting a task - the main use case is removing a subtask you added by
+    mistake or no longer need, but this works for any task. Refuses to
+    delete a task that still has subtasks of its own (delete/reassign those
+    first, rather than silently orphaning them), and cleans up everything
+    that pointed at this task - comments, files, time entries, and any
+    dependency edges in either direction - so nothing is left dangling.
+    """
+    task = get_task_or_404(db, session, task_id)
+
+    has_subtasks = db.query(models.Task).filter(models.Task.parent_task_id == task_id).first()
+    if has_subtasks:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                             "This task still has subtasks - delete or move those first.")
+
+    db.query(models.TaskDependency).filter(
+        (models.TaskDependency.task_id == task_id) | (models.TaskDependency.depends_on_task_id == task_id)
+    ).delete(synchronize_session=False)
+    db.query(models.Comment).filter(models.Comment.task_id == task_id).delete(synchronize_session=False)
+    db.query(models.FileAttachment).filter(models.FileAttachment.task_id == task_id).delete(synchronize_session=False)
+    db.query(models.TimeEntry).filter(models.TimeEntry.task_id == task_id).delete(synchronize_session=False)
+    db.delete(task)
     db.commit()
     return {"status": "deleted"}

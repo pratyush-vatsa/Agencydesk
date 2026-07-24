@@ -2,7 +2,8 @@
 timer, time entry approval, recurring tasks, Slack/webhooks/API keys."""
 from .conftest import (
     client, auth_headers, login_and_select,
-    make_agency, make_user, make_agency_membership, make_client_company, make_project, make_task, db,
+    make_agency, make_user, make_agency_membership, make_client_company, make_project, make_task,
+    make_client_membership, db,
 )
 from app import models
 
@@ -39,6 +40,205 @@ def test_subtask_must_be_in_same_project():
     r = client.post(f"/projects/{project_b}/tasks", json={"title": "Bad subtask", "parent_task_id": parent},
                      headers=auth_headers(token))
     assert r.status_code == 400
+
+
+def test_project_has_start_and_due_dates_visible_to_client():
+    agency = make_agency("Agency")
+    admin = make_user("admin@projdatetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    client_contact = make_user("client@projdatetest.dev")
+    make_client_membership(client_contact, client_co, agency)
+    token = login_and_select("admin@projdatetest.dev", agency)
+
+    r = client.post("/projects", json={
+        "name": "Dated Project", "client_id": client_co,
+        "start_date": "2026-01-01", "due_date": "2026-03-01",
+    }, headers=auth_headers(token))
+    assert r.status_code == 200
+    project_id = r.json()["id"]
+    assert r.json()["start_date"] == "2026-01-01"
+    assert r.json()["due_date"] == "2026-03-01"
+
+    # The client sees the exact same dates - no internal/client split here.
+    client_token = login_and_select("client@projdatetest.dev", agency, kind="client", client_id=client_co)
+    r = client.get(f"/projects/{project_id}", headers=auth_headers(client_token))
+    assert r.json()["start_date"] == "2026-01-01"
+    assert r.json()["due_date"] == "2026-03-01"
+
+
+def test_changing_project_due_date_notifies_client_and_admin():
+    agency = make_agency("Agency")
+    admin = make_user("admin@duedatetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    client_contact = make_user("client@duedatetest.dev")
+    make_client_membership(client_contact, client_co, agency)
+    token = login_and_select("admin@duedatetest.dev", agency)
+
+    r = client.post("/projects", json={"name": "Notify Project", "client_id": client_co, "due_date": "2026-03-01"},
+                     headers=auth_headers(token))
+    project_id = r.json()["id"]
+
+    r = client.patch(f"/projects/{project_id}", json={"due_date": "2026-04-15"}, headers=auth_headers(token))
+    assert r.status_code == 200
+    assert r.json()["due_date"] == "2026-04-15"
+
+    client_token = login_and_select("client@duedatetest.dev", agency, kind="client", client_id=client_co)
+    notifs = client.get("/notifications", headers=auth_headers(client_token)).json()
+    assert any(n["type"] == "project_due_date_changed" for n in notifs)
+
+
+def test_task_has_start_date():
+    agency = make_agency("Agency")
+    admin = make_user("admin@taskstartdatetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@taskstartdatetest.dev", agency)
+
+    r = client.post(f"/projects/{project}/tasks", json={
+        "title": "Dated task", "start_date": "2026-02-01", "due_date": "2026-02-15",
+    }, headers=auth_headers(token))
+    assert r.status_code == 200
+    assert r.json()["start_date"] == "2026-02-01"
+    assert r.json()["due_date"] == "2026-02-15"
+
+
+def test_cannot_start_a_task_before_its_dependency_is_due():
+    agency = make_agency("Agency")
+    admin = make_user("admin@gatetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@gatetest.dev", agency)
+
+    # Blocking task due far in the future.
+    blocker = make_task(agency, project, title="Wireframes")
+    d = db()
+    from datetime import date, timedelta
+    future_due = date.today() + timedelta(days=30)
+    d.query(models.Task).filter(models.Task.id == blocker).update({"due_date": future_due})
+    d.commit()
+    d.close()
+
+    dependent = make_task(agency, project, title="Frontend development")
+    client.post(f"/tasks/{dependent}/dependencies", json={"depends_on_task_id": blocker}, headers=auth_headers(token))
+
+    r = client.patch(f"/tasks/{dependent}", json={"status": "in_progress"}, headers=auth_headers(token))
+    assert r.status_code == 400
+    assert "depends on" in r.json()["detail"].lower()
+
+
+def test_can_start_a_task_once_its_dependency_due_date_has_passed():
+    agency = make_agency("Agency")
+    admin = make_user("admin@gatetest2.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@gatetest2.dev", agency)
+
+    blocker = make_task(agency, project, title="Wireframes")
+    d = db()
+    from datetime import date, timedelta
+    past_due = date.today() - timedelta(days=1)
+    d.query(models.Task).filter(models.Task.id == blocker).update({"due_date": past_due})
+    d.commit()
+    d.close()
+
+    dependent = make_task(agency, project, title="Frontend development")
+    client.post(f"/tasks/{dependent}/dependencies", json={"depends_on_task_id": blocker}, headers=auth_headers(token))
+
+    r = client.patch(f"/tasks/{dependent}", json={"status": "in_progress"}, headers=auth_headers(token))
+    assert r.status_code == 200
+
+
+def test_task_with_no_due_date_on_blocker_imposes_no_gate():
+    agency = make_agency("Agency")
+    admin = make_user("admin@gatetest3.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@gatetest3.dev", agency)
+
+    blocker = make_task(agency, project, title="No due date task")  # due_date is None
+    dependent = make_task(agency, project, title="Dependent task")
+    client.post(f"/tasks/{dependent}/dependencies", json={"depends_on_task_id": blocker}, headers=auth_headers(token))
+
+    r = client.patch(f"/tasks/{dependent}", json={"status": "in_progress"}, headers=auth_headers(token))
+    assert r.status_code == 200
+
+
+def test_deleting_a_subtask():
+    agency = make_agency("Agency")
+    admin = make_user("admin@subtaskdeltest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    parent = make_task(agency, project, title="Parent")
+    r = client.post(f"/projects/{project}/tasks", json={"title": "Subtask", "parent_task_id": parent},
+                     headers=auth_headers(login_and_select("admin@subtaskdeltest.dev", agency)))
+    subtask_id = r.json()["id"]
+    token = login_and_select("admin@subtaskdeltest.dev", agency)
+
+    r = client.delete(f"/tasks/{subtask_id}", headers=auth_headers(token))
+    assert r.status_code == 200
+
+    r = client.get(f"/tasks/{parent}/subtasks", headers=auth_headers(token))
+    assert r.json() == []
+
+
+def test_cannot_delete_a_task_that_still_has_subtasks():
+    agency = make_agency("Agency")
+    admin = make_user("admin@subtaskdeltest2.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@subtaskdeltest2.dev", agency)
+    parent = make_task(agency, project, title="Parent")
+    client.post(f"/projects/{project}/tasks", json={"title": "Subtask", "parent_task_id": parent},
+                headers=auth_headers(token))
+
+    r = client.delete(f"/tasks/{parent}", headers=auth_headers(token))
+    assert r.status_code == 409
+
+
+def test_template_with_dependencies_recreates_them_on_instantiation():
+    agency = make_agency("Agency")
+    admin = make_user("admin@tmpldeptest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    token = login_and_select("admin@tmpldeptest.dev", agency)
+
+    r = client.post("/project-templates", json={
+        "name": "Chained Template",
+        "tasks": [
+            {"title": "Design", "relative_start_days": 0, "relative_due_days": 5, "depends_on_indices": []},
+            {"title": "Build", "relative_start_days": 5, "relative_due_days": 10, "depends_on_indices": [0]},
+        ],
+    }, headers=auth_headers(token))
+    template_id = r.json()["id"]
+
+    r = client.get(f"/project-templates/{template_id}", headers=auth_headers(token))
+    tasks_by_title = {t["title"]: t for t in r.json()["tasks"]}
+    build_id = tasks_by_title["Build"]["id"]
+    design_id = tasks_by_title["Design"]["id"]
+    assert tasks_by_title["Build"]["depends_on_template_task_ids"] == [design_id]
+
+    r = client.post(f"/project-templates/{template_id}/instantiate",
+                     json={"client_id": client_co, "name": "Chained Project", "start_date": "2026-01-01"},
+                     headers=auth_headers(token))
+    project_id = r.json()["id"]
+    assert r.json()["start_date"] == "2026-01-01"
+
+    r = client.get(f"/projects/{project_id}/tasks", headers=auth_headers(token))
+    real_tasks = {t["title"]: t for t in r.json()}
+    assert real_tasks["Design"]["due_date"] == "2026-01-06"  # start + 5 days
+    assert real_tasks["Build"]["start_date"] == "2026-01-06"  # start + 5 days
+    assert real_tasks["Build"]["due_date"] == "2026-01-11"  # start + 10 days
+
+    r = client.get(f"/tasks/{real_tasks['Build']['id']}/dependencies", headers=auth_headers(token))
+    assert [d["title"] for d in r.json()["blocked_by"]] == ["Design"]
 
 
 def test_task_dependency_created_and_listed():

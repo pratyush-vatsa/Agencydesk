@@ -26,7 +26,11 @@ def test_signup_seeds_starter_project_templates():
 
     r = client.get("/project-templates", headers=auth_headers(session_token))
     names = {t["name"] for t in r.json()}
-    assert names == {"Website Redesign", "Logo Design", "Brand Marketing Campaign"}
+    assert names == {
+        "Website Redesign", "Logo Design", "Brand Marketing Campaign", "Mobile App Development",
+        "SEO Audit & Optimization", "Social Media Management (Monthly)", "Email Marketing Campaign",
+        "E-commerce Store Launch", "Content Marketing / Blog Strategy", "Video Production",
+    }
     assert all(t["task_count"] > 0 for t in r.json())
 
 

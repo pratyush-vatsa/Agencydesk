@@ -5,7 +5,10 @@ from .. import models, schemas
 from ..database import get_db
 from ..deps import get_session, require_agency_staff, require_agency_admin, SessionContext, assignable_project_ids
 from ..access import ensure_project_assignment
-from ..notifications import notify_project_created, notify_project_member_assigned, notify_member_put_on_standby
+from ..notifications import (
+    notify_project_created, notify_project_member_assigned, notify_member_put_on_standby,
+    notify_project_due_date_changed,
+)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -61,7 +64,8 @@ def create_project(body: schemas.ProjectCreate, session: SessionContext = Depend
     if not client:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Client not found in this agency")
     project = models.Project(agency_id=session.agency_id, client_id=body.client_id,
-                              name=body.name, description=body.description)
+                              name=body.name, description=body.description,
+                              start_date=body.start_date, due_date=body.due_date)
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -77,6 +81,33 @@ def get_project(project_id: str, session: SessionContext = Depends(get_session),
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
     if session.role == "agency_member" and project.id not in assignable_project_ids(db, session):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Not assigned to this project")
+    return _with_client_name(db, project)
+
+
+@router.patch("/{project_id}", response_model=schemas.ProjectOut)
+def update_project(project_id: str, body: schemas.ProjectUpdate,
+                    session: SessionContext = Depends(require_agency_admin), db: Session = Depends(get_db)):
+    """
+    Start date and expected due date are visible to the client the same as
+    everything else about a project (no internal/client-visible split at
+    the project level) - so when the expected due date changes, the client
+    needs to actually be told, not just see a silently-updated number next
+    time they happen to look.
+    """
+    project = _get_project_or_404(db, session, project_id)
+    previous_due_date = project.due_date
+
+    data = body.model_dump(exclude_unset=True)
+    for k, v in data.items():
+        setattr(project, k, v)
+    db.commit()
+    db.refresh(project)
+
+    if "due_date" in data and project.due_date != previous_due_date:
+        notify_project_due_date_changed(db, agency_id=session.agency_id, project=project,
+                                         actor_user_id=session.user_id, previous_due_date=previous_due_date)
+        db.commit()
+
     return _with_client_name(db, project)
 
 

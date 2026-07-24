@@ -109,6 +109,15 @@ class ProjectCreate(BaseModel):
     name: str
     description: Optional[str] = None
     client_id: str
+    start_date: Optional[date] = None
+    due_date: Optional[date] = None
+
+
+class ProjectUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    start_date: Optional[date] = None
+    due_date: Optional[date] = None
 
 
 class ProjectOut(BaseModel):
@@ -117,6 +126,8 @@ class ProjectOut(BaseModel):
     description: Optional[str]
     client_id: str
     client_name: Optional[str] = None
+    start_date: Optional[date] = None
+    due_date: Optional[date] = None
 
     class Config:
         from_attributes = True
@@ -132,6 +143,7 @@ class TaskCreate(BaseModel):
     title: str
     description: Optional[str] = None
     priority: str = "medium"
+    start_date: Optional[date] = None
     due_date: Optional[date] = None
     visibility: str = "internal"
     assignee_user_id: Optional[str] = None
@@ -143,6 +155,7 @@ class TaskUpdate(BaseModel):
     description: Optional[str] = None
     status: Optional[str] = None
     priority: Optional[str] = None
+    start_date: Optional[date] = None
     due_date: Optional[date] = None
     visibility: Optional[str] = None
     assignee_user_id: Optional[str] = None
@@ -156,6 +169,7 @@ class TaskOut(BaseModel):
     description: Optional[str]
     status: str
     priority: str
+    start_date: Optional[date] = None
     due_date: Optional[date]
     visibility: str
     assignee_user_id: Optional[str]

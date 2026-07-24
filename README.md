@@ -104,7 +104,7 @@ source venv/bin/activate
 DATABASE_URL=postgresql://postgres:postgres@localhost/agencydesk_test pytest tests/ -v
 ```
 
-**82 tests**, organized by feature area:
+**92 tests**, organized by feature area:
 
 - `test_tenant_isolation.py` — cross-tenant reads/writes always 404, never leak via list endpoints
 - `test_client_visibility.py` — internal content is blocked on every path (list, direct fetch, comments, files, dashboard aggregation), and client-authored comments can't be smuggled in as internal
@@ -113,7 +113,7 @@ DATABASE_URL=postgresql://postgres:postgres@localhost/agencydesk_test pytest tes
 - `test_member_removal.py` — unassigning/removing a team member auto-clears their task assignments with an audit trail, a removed member loses access, standby keeps login while clearing assignments, role changes work and can't be used to self-demote, and a role/status change actually takes effect via session refresh (not baked into a stale token) — including for a superadmin using their own agency session
 - `test_bonus_features.py` — notifications never leak across agencies even for a person with staff access in two of them; the full send-form → client-submits → admin-reviews → project-created lifecycle; strict per-conversation chat separation (General vs. a specific project never bleed together) and conversation-labeled notifications
 - `test_saas_features.py` — self-serve signup (+ ToS requirement, duplicate-email rejection), password reset (generic anti-enumeration response, single-use token), email verification, 2FA setup/enable/login-challenge/disable, platform superadmin (agency list/suspend/unsuspend/detail/manual plan override, and the one-click dual-role path), seat-limit enforcement, account export/deletion (PII scrubbed, login permanently blocked)
-- `test_richer_workflow.py` — task dependency cycle detection (direct and multi-hop) and cross-project rejection, subtask creation, project template instantiation contents, real timer auto-stop behavior, time entry approval (including "can't approve your own time"), recurring-task validation, Slack/webhook/API-key/calendar/standup basics
+- `test_richer_workflow.py` — task dependency cycle detection (direct and multi-hop) and cross-project rejection, subtask creation and deletion (including refusing to delete a task with subtasks), project template instantiation contents and dependency-structure recreation, project start/due dates visible to clients with due-date-change notifications, the dependency-gate rule (can't start a task before what it depends on is due, correctly permissive once the date passes or when there's no due date to gate on), real timer auto-stop behavior, time entry approval (including "can't approve your own time"), recurring-task validation, Slack/webhook/API-key/calendar/standup basics
 
 ## Troubleshooting
 
@@ -350,20 +350,43 @@ comments/time entries other people can still see (they show as authored by
 All of these need zero configuration - they're pure additions to the core
 task/project model.
 
+- **Projects have a start date and an expected due date**, both fully
+  visible to the client (no internal/client-visible split at the project
+  level, unlike tasks) - set them when creating a project, or edit them
+  later from the project board ("Edit dates"). Changing the expected due
+  date notifies everyone with access to the project - admins, every
+  assigned staff member, and every client contact - not just a silent
+  number update.
+- **Tasks have both a start date and a due date** now, not just a due
+  date - set either when creating/editing a task.
 - **Task dependencies & subtasks**: open any task → Dependencies section to
   mark it blocked by another task in the same project (rejects circular
   and cross-project dependencies), or the Subtasks section to break it into
-  smaller pieces.
-- **Project templates**: every agency starts with three ready-to-use
-  templates (Website Redesign - 12 tasks, Logo Design - 7 tasks, Brand
-  Marketing Campaign - 8 tasks), auto-seeded the moment the agency is
-  created (both demo agencies and real self-serve signups) - no empty
-  Templates page to build from scratch. Fully editable/deletable
-  afterwards. Sidebar → Templates to see/adjust them, or build entirely new
-  ones with several task rows (title, internal/client-visible, priority,
-  "due N days after project start"). "New project" offers "start from a
-  template" instead of blank, instantiating every task pre-scoped exactly
-  as defined.
+  smaller pieces - subtasks render visually nested under their parent, with
+  a delete button per subtask (a task can't be deleted while it still has
+  subtasks of its own, to avoid silently orphaning them).
+- **A dependent task genuinely can't be started until what it depends on
+  is due**: trying to move a task out of "To do" is rejected with a clear
+  error if any task it depends on hasn't reached its own due date yet. A
+  blocking task with no due date at all imposes no date constraint. This
+  is enforced server-side, not just a UI suggestion.
+- **Project templates**: every agency starts with ten ready-to-use
+  templates - Website Redesign, Logo Design, Brand Marketing Campaign,
+  Mobile App Development, SEO Audit & Optimization, Social Media
+  Management (Monthly), Email Marketing Campaign, E-commerce Store Launch,
+  Content Marketing/Blog Strategy, and Video Production - auto-seeded the
+  moment the agency is created (both demo agencies and real self-serve
+  signups). Every one of them has a real dependency chain built in, not
+  just a flat task list with due dates - each task's start offset is
+  always calculated to fall on or after everything it depends on is due,
+  so instantiating one never accidentally violates the dependency-gate
+  rule above. Fully editable/deletable afterwards. Sidebar → Templates to
+  see/adjust them, or build entirely new ones with several task rows
+  (title, internal/client-visible, priority, start/due day offsets, and
+  which earlier rows in the same template it depends on). "New project"
+  offers "start from a template" instead of blank, instantiating every
+  task pre-scoped exactly as defined, with the real dependency structure
+  recreated between the actual tasks it creates.
 - **Real timer**: any task → Time logged section → Start timer (live
   elapsed counter) → Stop, which converts the elapsed time into a real
   logged entry. Starting a new timer on a different task automatically

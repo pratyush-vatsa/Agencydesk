@@ -232,6 +232,10 @@ class Project(Base):
     client_id = Column(UUID(as_uuid=False), nullable=False)
     name = Column(String, nullable=False)
     description = Column(Text, nullable=True)
+    # Both visible to the client by design - unlike tasks, a project has no
+    # internal/client-visible split, so there's nothing to gate here.
+    start_date = Column(Date, nullable=True)
+    due_date = Column(Date, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -268,6 +272,7 @@ class Task(Base):
     status = Column(Enum(TaskStatus), nullable=False, default=TaskStatus.todo)
     priority = Column(Enum(TaskPriority), nullable=False, default=TaskPriority.medium)
     assignee_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)
+    start_date = Column(Date, nullable=True)
     due_date = Column(Date, nullable=True)
     visibility = Column(Enum(Visibility), nullable=False, default=Visibility.internal)
     due_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
@@ -632,11 +637,33 @@ class ProjectTemplateTask(Base):
     description = Column(Text, nullable=True)
     priority = Column(Enum(TaskPriority), nullable=False, default=TaskPriority.medium)
     visibility = Column(Enum(Visibility), nullable=False, default=Visibility.internal)
-    relative_due_days = Column(Integer, nullable=True)  # due N days after project creation
+    relative_start_days = Column(Integer, nullable=True)  # starts N days after project start_date
+    relative_due_days = Column(Integer, nullable=True)  # due N days after project start_date
     sort_order = Column(Integer, nullable=False, default=0)
 
     __table_args__ = (
         ForeignKeyConstraint(["template_id", "agency_id"], ["project_templates.id", "project_templates.agency_id"]),
+        UniqueConstraint("id", "agency_id", name="uq_template_task_id_agency"),
+    )
+
+
+class ProjectTemplateTaskDependency(Base):
+    """Same 'depends_on' relationship as TaskDependency, but between two
+    rows of the SAME template - so a template can define 'Frontend
+    development can't start until Wireframes is due', and instantiating the
+    template recreates that exact dependency between the two REAL tasks it
+    creates."""
+    __tablename__ = "project_template_task_dependencies"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    template_task_id = Column(UUID(as_uuid=False), nullable=False)
+    depends_on_template_task_id = Column(UUID(as_uuid=False), nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["template_task_id", "agency_id"],
+                              ["project_template_tasks.id", "project_template_tasks.agency_id"]),
+        ForeignKeyConstraint(["depends_on_template_task_id", "agency_id"],
+                              ["project_template_tasks.id", "project_template_tasks.agency_id"]),
     )
 
 
