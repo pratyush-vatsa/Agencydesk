@@ -91,22 +91,29 @@ def require_client(session: SessionContext = Depends(get_session)) -> SessionCon
 
 def get_platform_user_id(
     creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
 ) -> str:
     """
-    Superadmin auth is deliberately a separate token type from agency
-    session tokens - a superadmin isn't "in" any tenant, so there's no
-    agency_id to bake into a normal SessionContext. Getting a platform
-    token requires a second explicit step (POST /platform/session) even
-    after a normal login, re-verified against user.is_superadmin at that
-    moment - the same "don't trust what an earlier step claimed" pattern
-    select-context already uses for agency/client context.
+    Accepts either a dedicated 'platform' token, or a normal agency/client
+    'session' token IF the underlying user is genuinely a superadmin right
+    now - re-checked against the database on every call, never trusting
+    the token's own claims for this. This lets someone who's a superadmin
+    AND an ordinary agency_admin jump straight into platform mode from
+    their existing agency session with one click, without a separate
+    login/token-exchange round trip - while a session token belonging to a
+    non-superadmin is rejected exactly as before.
     """
     if creds is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing token")
     payload = decode_token(creds.credentials)
-    if not payload or payload.get("type") != "platform":
+    if not payload or payload.get("type") not in ("platform", "session"):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired platform session")
-    return payload["sub"]
+
+    user_id = payload["sub"]
+    user = db.query(models.User).get(user_id)
+    if not user or not user.is_superadmin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not a platform operator")
+    return user_id
 
 
 def assignable_project_ids(db: Session, session: SessionContext):

@@ -15,6 +15,11 @@ class SuspendRequest(BaseModel):
     reason: str | None = None
 
 
+class PlanOverrideRequest(BaseModel):
+    plan: str | None = None
+    seat_limit: int | None = None
+
+
 @router.post("/session")
 def create_platform_session(user_id: str = Depends(get_login_user_id), db: Session = Depends(get_db)):
     user = db.query(models.User).get(user_id)
@@ -67,6 +72,69 @@ def unsuspend_agency(agency_id: str, platform_user_id: str = Depends(get_platfor
     agency.suspended_reason = None
     db.commit()
     return {"status": "unsuspended"}
+
+
+@router.get("/agencies/{agency_id}")
+def get_agency_detail(agency_id: str, platform_user_id: str = Depends(get_platform_user_id),
+                       db: Session = Depends(get_db)):
+    """
+    Everything an operator would need to actually support/investigate one
+    agency: its staff (with roles/status), its clients, and its projects -
+    not just the summary counts the list view shows.
+    """
+    agency = db.query(models.Agency).get(agency_id)
+    if not agency:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Agency not found")
+
+    members = (
+        db.query(models.AgencyMembership, models.User)
+        .join(models.User, models.AgencyMembership.user_id == models.User.id)
+        .filter(models.AgencyMembership.agency_id == agency_id)
+        .all()
+    )
+    clients = db.query(models.Client).filter(models.Client.agency_id == agency_id).all()
+    projects = (
+        db.query(models.Project, models.Client.name)
+        .join(models.Client, models.Project.client_id == models.Client.id)
+        .filter(models.Project.agency_id == agency_id)
+        .all()
+    )
+
+    return {
+        "id": agency.id, "name": agency.name, "plan": agency.plan, "seat_limit": agency.seat_limit,
+        "stripe_customer_id": agency.stripe_customer_id, "subscription_status": agency.subscription_status,
+        "suspended": agency.suspended, "suspended_reason": agency.suspended_reason,
+        "created_at": agency.created_at.isoformat(),
+        "members": [
+            {"user_id": u.id, "name": u.name, "email": u.email, "role": m.role.value, "status": m.status.value}
+            for m, u in members
+        ],
+        "clients": [{"id": c.id, "name": c.name} for c in clients],
+        "projects": [{"id": p.id, "name": p.name, "client_name": client_name} for p, client_name in projects],
+    }
+
+
+@router.patch("/agencies/{agency_id}/plan")
+def override_agency_plan(agency_id: str, body: PlanOverrideRequest,
+                          platform_user_id: str = Depends(get_platform_user_id), db: Session = Depends(get_db)):
+    """
+    Manual override for when there's no Stripe account configured yet, or
+    for a handshake deal/support gesture that doesn't go through checkout
+    at all - an operator can just set the plan and seat limit directly.
+    """
+    agency = db.query(models.Agency).get(agency_id)
+    if not agency:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Agency not found")
+    if body.plan is not None:
+        if body.plan not in ("free", "pro", "enterprise"):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "plan must be free, pro, or enterprise")
+        agency.plan = body.plan
+    if body.seat_limit is not None:
+        if body.seat_limit < 1:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "seat_limit must be at least 1")
+        agency.seat_limit = body.seat_limit
+    db.commit()
+    return {"status": "updated", "plan": agency.plan, "seat_limit": agency.seat_limit}
 
 
 @router.get("/stats")

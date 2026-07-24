@@ -1,5 +1,5 @@
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
-import { FolderKanban, Users, Mail, LogOut, ClipboardList, MessagesSquare, ArrowLeft, CreditCard, ShieldCheck } from "lucide-react";
+import { FolderKanban, Users, Mail, LogOut, ClipboardList, MessagesSquare, ArrowLeft, CreditCard, ShieldCheck, Landmark } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import Logo from "./Logo";
 import NotificationBell from "./NotificationBell";
@@ -8,13 +8,18 @@ import NotificationBell from "./NotificationBell";
 // palette repeated forever - the layout/spacing/shadow language stays
 // consistent, only the accent color shifts.
 export default function Shell({ children, accent = "teal" }) {
-  const { session, logout } = useAuth();
+  const { session, logout, enterPlatform } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
   function handleLogout() {
     logout();
     navigate("/login");
+  }
+
+  async function goToPlatform() {
+    await enterPlatform();
+    navigate("/platform");
   }
 
   const initial = session?.name ? session.name.trim()[0].toUpperCase() : "?";
@@ -56,6 +61,11 @@ export default function Shell({ children, accent = "teal" }) {
             <NavLink to="/security" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
               <ShieldCheck size={16} /> Security
             </NavLink>
+          )}
+          {session?.is_superadmin && (
+            <div className="navlink" onClick={goToPlatform} style={{ marginTop: 6, borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: 14 }}>
+              <Landmark size={16} /> Platform Admin
+            </div>
           )}
         </nav>
         <div className="ctx-card">

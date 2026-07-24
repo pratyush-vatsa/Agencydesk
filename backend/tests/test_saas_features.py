@@ -153,15 +153,6 @@ def test_2fa_disable_requires_correct_code():
     assert r.status_code == 200
 
 
-def test_non_superadmin_cannot_reach_platform_endpoints():
-    agency = make_agency("Regular Agency")
-    admin = make_user("admin@notplatform.dev")
-    make_agency_membership(admin, agency, role="agency_admin")
-    session_token = login_and_select("admin@notplatform.dev", agency)
-
-    r = client.get("/platform/agencies", headers=auth_headers(session_token))
-    assert r.status_code == 401
-
 
 def test_superadmin_can_list_and_suspend_agencies():
     agency = make_agency("Suspendable Agency")
@@ -196,6 +187,33 @@ def test_superadmin_can_list_and_suspend_agencies():
     assert r.json()["suspended_agencies"] >= 1
 
 
+def test_superadmin_can_use_their_own_agency_session_token_for_platform_endpoints():
+    """The one-click 'jump to platform mode' path: no separate token
+    exchange needed if you're already signed into your own agency AND
+    happen to be a superadmin."""
+    agency = make_agency("Dual Role Agency")
+    superadmin = make_user("dualrole@platformtest.dev")
+    make_agency_membership(superadmin, agency, role="agency_admin")
+    d = db()
+    d.query(models.User).filter(models.User.id == superadmin).update({"is_superadmin": True})
+    d.commit()
+    d.close()
+
+    session_token = login_and_select("dualrole@platformtest.dev", agency)
+    r = client.get("/platform/agencies", headers=auth_headers(session_token))
+    assert r.status_code == 200
+
+
+def test_regular_admin_cannot_reach_platform_endpoints():
+    agency = make_agency("Regular Agency 2")
+    admin = make_user("admin@notplatform2.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    session_token = login_and_select("admin@notplatform2.dev", agency)
+
+    r = client.get("/platform/agencies", headers=auth_headers(session_token))
+    assert r.status_code == 403  # right token type, but not actually a superadmin
+
+
 def test_regular_admin_cannot_get_a_platform_token():
     agency = make_agency("Not Superadmin Agency")
     admin = make_user("admin@notsuper.dev")
@@ -205,6 +223,80 @@ def test_regular_admin_cannot_get_a_platform_token():
     login_token = r.json()["login_token"]
     r = client.post("/platform/session", headers=auth_headers(login_token))
     assert r.status_code == 403
+
+
+def test_login_response_exposes_is_superadmin_flag():
+    agency = make_agency("Flag Agency")
+    regular = make_user("regular@flagtest.dev")
+    superadmin = make_user("super@flagtest.dev")
+    make_agency_membership(regular, agency, role="agency_admin")
+    make_agency_membership(superadmin, agency, role="agency_admin")
+    d = db()
+    d.query(models.User).filter(models.User.id == superadmin).update({"is_superadmin": True})
+    d.commit()
+    d.close()
+
+    r = client.post("/auth/login", json={"email": "regular@flagtest.dev", "password": "password123"})
+    assert r.json()["is_superadmin"] is False
+
+    r = client.post("/auth/login", json={"email": "super@flagtest.dev", "password": "password123"})
+    assert r.json()["is_superadmin"] is True
+
+    # A superadmin who ALSO has a normal agency can select that context
+    # normally, and the resulting session still carries the flag - the
+    # frontend uses this to offer a "Platform Admin" link without forcing a
+    # separate login flow just because someone is superadmin AND an
+    # ordinary agency admin somewhere.
+    session_token = login_and_select("super@flagtest.dev", agency)
+    r = client.get("/team/members", headers=auth_headers(session_token))
+    assert r.status_code == 200  # still works as a normal agency session
+
+
+def test_platform_agency_detail_returns_members_clients_and_projects():
+    agency = make_agency("Detail Agency")
+    admin = make_user("admin@detailtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency, "Detail Client")
+    make_project(agency, client_co, name="Detail Project")
+
+    operator = make_user("operator@detailtest.dev")
+    d = db()
+    d.query(models.User).filter(models.User.id == operator).update({"is_superadmin": True})
+    d.commit()
+    d.close()
+    login_token = client.post("/auth/login", json={"email": "operator@detailtest.dev", "password": "password123"}).json()["login_token"]
+    platform_token = client.post("/platform/session", headers=auth_headers(login_token)).json()["platform_token"]
+
+    r = client.get(f"/platform/agencies/{agency}", headers=auth_headers(platform_token))
+    assert r.status_code == 200
+    body = r.json()
+    assert any(m["email"] == "admin@detailtest.dev" for m in body["members"])
+    assert any(c["name"] == "Detail Client" for c in body["clients"])
+    assert any(p["name"] == "Detail Project" for p in body["projects"])
+
+
+def test_platform_can_manually_override_plan_and_seat_limit():
+    agency = make_agency("Override Agency")
+    admin = make_user("admin@overridetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+
+    operator = make_user("operator@overridetest.dev")
+    d = db()
+    d.query(models.User).filter(models.User.id == operator).update({"is_superadmin": True})
+    d.commit()
+    d.close()
+    login_token = client.post("/auth/login", json={"email": "operator@overridetest.dev", "password": "password123"}).json()["login_token"]
+    platform_token = client.post("/platform/session", headers=auth_headers(login_token)).json()["platform_token"]
+
+    r = client.patch(f"/platform/agencies/{agency}/plan", json={"plan": "pro", "seat_limit": 50},
+                      headers=auth_headers(platform_token))
+    assert r.status_code == 200
+    assert r.json() == {"status": "updated", "plan": "pro", "seat_limit": 50}
+
+    d = db()
+    updated = d.query(models.Agency).get(agency)
+    assert updated.plan == "pro" and updated.seat_limit == 50
+    d.close()
 
 
 def test_free_plan_seat_limit_blocks_further_invites():

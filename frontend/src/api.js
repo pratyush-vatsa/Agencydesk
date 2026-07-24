@@ -147,6 +147,9 @@ export const api = {
 
   createPlatformSession: (loginToken) => request("/platform/session", { method: "POST", token: loginToken }),
   listPlatformAgencies: (platformToken) => request("/platform/agencies", { token: platformToken }),
+  getPlatformAgencyDetail: (platformToken, agencyId) => request(`/platform/agencies/${agencyId}`, { token: platformToken }),
+  overrideAgencyPlan: (platformToken, agencyId, body) =>
+    request(`/platform/agencies/${agencyId}/plan`, { method: "PATCH", token: platformToken, body }),
   suspendAgency: (platformToken, agencyId, reason) =>
     request(`/platform/agencies/${agencyId}/suspend`, { method: "POST", token: platformToken, body: { reason } }),
   unsuspendAgency: (platformToken, agencyId) =>

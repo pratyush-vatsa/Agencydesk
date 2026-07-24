@@ -49,7 +49,13 @@ export function AuthProvider({ children }) {
   }, [loginToken]);
 
   const enterPlatform = useCallback(async (tokenOverride) => {
-    const tokenToUse = tokenOverride || loginToken;
+    // Prefer whatever's already valid right now: a live agency/client
+    // session token works directly (the backend re-verifies is_superadmin
+    // against the DB), so a superadmin who's already signed into their own
+    // agency doesn't need a separate login-token round trip at all - this
+    // is what makes the sidebar's "Platform Admin" link work even after a
+    // page refresh, when the original short-lived login token is long gone.
+    const tokenToUse = tokenOverride || sessionRef.current?.access_token || loginToken;
     const res = await api.createPlatformSession(tokenToUse);
     sessionStorage.setItem("agencydesk_platform_token", res.platform_token);
     setPlatformToken(res.platform_token);

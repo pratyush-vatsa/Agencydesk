@@ -84,7 +84,7 @@ def login(body: schemas.LoginRequest, db: Session = Depends(get_db)):
     if user.totp_enabled:
         return {"mfa_required": True, "mfa_token": _create_mfa_pending_token(user.id)}
 
-    return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=_build_contexts(db, user))
+    return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=_build_contexts(db, user), is_superadmin=user.is_superadmin)
 
 
 @router.post("/login/verify-2fa", response_model=schemas.LoginResponse)
@@ -104,7 +104,7 @@ def verify_2fa(body: Verify2FARequest, db: Session = Depends(get_db)):
     if not totp.verify(body.code, valid_window=1):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect authentication code")
 
-    return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=_build_contexts(db, user))
+    return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=_build_contexts(db, user), is_superadmin=user.is_superadmin)
 
 
 @router.get("/contexts", response_model=schemas.LoginResponse)
@@ -112,7 +112,7 @@ def get_contexts(user_id: str = Depends(get_login_user_id), db: Session = Depend
     user = db.query(models.User).get(user_id)
     if not user:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
-    return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=_build_contexts(db, user))
+    return schemas.LoginResponse(login_token=create_login_token(user.id), contexts=_build_contexts(db, user), is_superadmin=user.is_superadmin)
 
 
 @router.post("/select-context", response_model=schemas.SessionResponse)
@@ -143,7 +143,7 @@ def select_context(
         token = create_session_token(user_id=user_id, agency_id=agency.id, role=m.role.value, name=user.name)
         return schemas.SessionResponse(access_token=token, role=m.role.value,
                                         agency_id=agency.id, agency_name=agency.name, name=user.name,
-                                        user_id=user_id)
+                                        user_id=user_id, is_superadmin=user.is_superadmin)
 
     elif body.kind == "client":
         if not body.client_id:
@@ -164,7 +164,7 @@ def select_context(
                                       client_id=body.client_id, name=user.name)
         return schemas.SessionResponse(access_token=token, role="client_user",
                                         agency_id=agency.id, agency_name=agency.name,
-                                        client_id=body.client_id, name=user.name, user_id=user_id)
+                                        client_id=body.client_id, name=user.name, user_id=user_id, is_superadmin=user.is_superadmin)
     else:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "kind must be 'agency' or 'client'")
 
@@ -192,7 +192,7 @@ def refresh_session(session: SessionContext = Depends(get_session), db: Session 
                                       client_id=session.client_id, name=user.name)
         return schemas.SessionResponse(access_token=token, role="client_user", agency_id=agency.id,
                                         agency_name=agency.name, client_id=session.client_id,
-                                        name=user.name, user_id=session.user_id)
+                                        name=user.name, user_id=session.user_id, is_superadmin=user.is_superadmin)
 
     m = (
         db.query(models.AgencyMembership)
@@ -205,7 +205,7 @@ def refresh_session(session: SessionContext = Depends(get_session), db: Session 
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This access has been revoked")
     token = create_session_token(user_id=session.user_id, agency_id=agency.id, role=m.role.value, name=user.name)
     return schemas.SessionResponse(access_token=token, role=m.role.value, agency_id=agency.id,
-                                    agency_name=agency.name, name=user.name, user_id=session.user_id)
+                                    agency_name=agency.name, name=user.name, user_id=session.user_id, is_superadmin=user.is_superadmin)
 
 
 # ---- password reset ----

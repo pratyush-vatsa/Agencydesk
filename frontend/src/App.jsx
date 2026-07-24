@@ -14,6 +14,8 @@ import TeamChat from "./pages/TeamChat";
 import PlatformAdmin from "./pages/PlatformAdmin";
 import Billing from "./pages/Billing";
 import SecuritySettings from "./pages/SecuritySettings";
+import Terms from "./pages/Terms";
+import Privacy from "./pages/Privacy";
 
 function RequireSession({ children }) {
   const { session } = useAuth();
@@ -38,6 +40,8 @@ function AppRoutes() {
       <Route path="/billing" element={<RequireSession><Billing /></RequireSession>} />
       <Route path="/security" element={<RequireSession><SecuritySettings /></RequireSession>} />
       <Route path="/platform" element={<PlatformAdmin />} />
+      <Route path="/terms" element={<Terms />} />
+      <Route path="/privacy" element={<Privacy />} />
     </Routes>
   );
 }

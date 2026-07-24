@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { ShieldCheck, ShieldOff } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
@@ -75,17 +76,19 @@ export default function SecuritySettings() {
 
         {setupData && (
           <form onSubmit={confirmEnable}>
-            <div className="section-title" style={{ marginTop: 0 }}>1. Add this to your authenticator app</div>
-            <p className="muted" style={{ marginBottom: 10 }}>
-              In Google Authenticator, Authy, or 1Password, choose "enter code manually" and type this secret in:
+            <div className="section-title" style={{ marginTop: 0 }}>1. Scan this with your authenticator app</div>
+            <p className="muted" style={{ marginBottom: 14 }}>
+              Google Authenticator, Authy, 1Password, or any other TOTP app will work.
             </p>
-            <code style={{ display: "block", background: "var(--slate-wash)", padding: "10px 14px", borderRadius: 8,
-                            fontSize: 14, letterSpacing: "0.05em", marginBottom: 16, wordBreak: "break-all" }}>
-              {setupData.secret}
-            </code>
-            <p className="muted" style={{ fontSize: 11.5, marginBottom: 20 }}>
-              (Apps that support scanning a QR code can instead scan this link on a phone: <br />
-              <a href={setupData.provisioning_uri} style={{ color: "var(--teal)", wordBreak: "break-all" }}>{setupData.provisioning_uri}</a>)
+            <div style={{ background: "#fff", padding: 16, borderRadius: 12, border: "1px solid var(--line)",
+                          display: "inline-block", marginBottom: 16 }}>
+              <QRCodeSVG value={setupData.provisioning_uri} size={168} />
+            </div>
+            <p className="muted" style={{ fontSize: 12, marginBottom: 20 }}>
+              Can't scan? Choose "enter code manually" in your app and type this in instead:<br />
+              <code style={{ background: "var(--slate-wash)", padding: "3px 8px", borderRadius: 6, fontSize: 12.5, letterSpacing: "0.04em" }}>
+                {setupData.secret}
+              </code>
             </p>
 
             <div className="section-title">2. Enter the 6-digit code it shows</div>

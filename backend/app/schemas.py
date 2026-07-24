@@ -22,6 +22,7 @@ class ContextOut(BaseModel):
 class LoginResponse(BaseModel):
     login_token: str
     contexts: List[ContextOut]
+    is_superadmin: bool = False
 
 
 class SelectContextRequest(BaseModel):
@@ -38,6 +39,7 @@ class SessionResponse(BaseModel):
     client_id: Optional[str] = None
     name: str
     user_id: str
+    is_superadmin: bool = False
 
 
 # ---- invites ----

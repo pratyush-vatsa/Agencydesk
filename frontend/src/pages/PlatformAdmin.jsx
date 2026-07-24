@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Building2, Ban, CheckCircle2, LogOut } from "lucide-react";
+import { Building2, Ban, CheckCircle2, LogOut, Save } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Logo from "../components/Logo";
@@ -12,6 +12,9 @@ export default function PlatformAdmin() {
   const [error, setError] = useState("");
   const [suspendingId, setSuspendingId] = useState(null);
   const [reason, setReason] = useState("");
+  const [detailId, setDetailId] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [planForm, setPlanForm] = useState({ plan: "", seat_limit: "" });
   const navigate = useNavigate();
 
   async function load() {
@@ -40,6 +43,26 @@ export default function PlatformAdmin() {
   async function unsuspend(agencyId) {
     try {
       await api.unsuspendAgency(platformToken, agencyId);
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function openDetail(agencyId) {
+    setDetailId(agencyId);
+    setDetail(null);
+    try {
+      const d = await api.getPlatformAgencyDetail(platformToken, agencyId);
+      setDetail(d);
+      setPlanForm({ plan: d.plan, seat_limit: d.seat_limit });
+    } catch (err) { setError(err.message); }
+  }
+
+  async function savePlan() {
+    try {
+      await api.overrideAgencyPlan(platformToken, detailId, {
+        plan: planForm.plan, seat_limit: Number(planForm.seat_limit),
+      });
+      await openDetail(detailId);
       load();
     } catch (err) { setError(err.message); }
   }
@@ -84,9 +107,9 @@ export default function PlatformAdmin() {
           {agencies?.map((a) => (
             <div key={a.id} className="card">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
-                <div>
+                <div style={{ cursor: "pointer" }} onClick={() => openDetail(a.id)}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ fontWeight: 600 }}>{a.name}</span>
+                    <span style={{ fontWeight: 600, textDecoration: "underline" }}>{a.name}</span>
                     <span className="pill">{a.plan}</span>
                     {a.suspended && <span className="vis-tag internal">Suspended{a.suspended_reason ? `: ${a.suspended_reason}` : ""}</span>}
                   </div>
@@ -108,6 +131,55 @@ export default function PlatformAdmin() {
                   <button className="btn secondary" onClick={() => setSuspendingId(a.id)}><Ban size={13} /> Suspend</button>
                 )}
               </div>
+
+              {detailId === a.id && (
+                <div style={{ marginTop: 18, paddingTop: 18, borderTop: "1px solid var(--line)" }}>
+                  {!detail && <p className="muted"><span className="spinner"></span>Loading detail...</p>}
+                  {detail && (
+                    <>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 20 }}>
+                        <div>
+                          <div className="section-title" style={{ marginTop: 0 }}>Staff</div>
+                          {detail.members.map((m) => (
+                            <div key={m.user_id} style={{ fontSize: 12.5, marginBottom: 4 }}>
+                              {m.name} <span className="muted">· {m.role.replace("_", " ")} · {m.status}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div>
+                          <div className="section-title" style={{ marginTop: 0 }}>Clients</div>
+                          {detail.clients.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>None yet</p>}
+                          {detail.clients.map((c) => <div key={c.id} style={{ fontSize: 12.5, marginBottom: 4 }}>{c.name}</div>)}
+                        </div>
+                        <div>
+                          <div className="section-title" style={{ marginTop: 0 }}>Projects</div>
+                          {detail.projects.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>None yet</p>}
+                          {detail.projects.map((p) => (
+                            <div key={p.id} style={{ fontSize: 12.5, marginBottom: 4 }}>{p.name} <span className="muted">· {p.client_name}</span></div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="section-title">Manual plan override</div>
+                      <p className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
+                        For support gestures or deployments without Stripe configured - sets the plan/seat limit directly.
+                      </p>
+                      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                        <select value={planForm.plan} onChange={(e) => setPlanForm({ ...planForm, plan: e.target.value })}>
+                          <option value="free">free</option>
+                          <option value="pro">pro</option>
+                          <option value="enterprise">enterprise</option>
+                        </select>
+                        <input type="number" min="1" value={planForm.seat_limit}
+                               onChange={(e) => setPlanForm({ ...planForm, seat_limit: e.target.value })}
+                               style={{ width: 90, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
+                        <button className="btn" onClick={savePlan}><Save size={13} /> Save</button>
+                        <button className="btn secondary" onClick={() => setDetailId(null)}>Close</button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -115,3 +187,4 @@ export default function PlatformAdmin() {
     </div>
   );
 }
+
