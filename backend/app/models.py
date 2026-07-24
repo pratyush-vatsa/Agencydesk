@@ -260,6 +260,9 @@ class Task(Base):
     id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
     agency_id = Column(UUID(as_uuid=False), nullable=False)
     project_id = Column(UUID(as_uuid=False), nullable=False)
+    # Subtasks: a task can belong to a parent task within the SAME project.
+    # Nullable - most tasks have no parent and are top-level.
+    parent_task_id = Column(UUID(as_uuid=False), nullable=True)
     title = Column(String, nullable=False)
     description = Column(Text, nullable=True)
     status = Column(Enum(TaskStatus), nullable=False, default=TaskStatus.todo)
@@ -272,6 +275,7 @@ class Task(Base):
 
     __table_args__ = (
         ForeignKeyConstraint(["project_id", "agency_id"], ["projects.id", "projects.agency_id"]),
+        ForeignKeyConstraint(["parent_task_id", "agency_id"], ["tasks.id", "tasks.agency_id"]),
         UniqueConstraint("id", "agency_id", name="uq_task_id_agency"),
     )
 
@@ -329,6 +333,17 @@ class TimeEntry(Base):
     date = Column(Date, nullable=False, default=date_type.today)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     edited_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Approval workflow: a member logs time, an admin approves it before
+    # it's "final" - useful the moment invoicing is built on top of this,
+    # since you don't want to bill a client for hours nobody's signed off on.
+    approval_status = Column(String, nullable=False, default="pending")  # pending | approved | rejected
+    approved_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Set when this entry was produced by stopping a running timer, rather
+    # than typed in manually - purely informational, doesn't change behavior.
+    started_from_timer = Column(Boolean, nullable=False, default=False)
 
     __table_args__ = (
         ForeignKeyConstraint(["task_id", "agency_id"], ["tasks.id", "tasks.agency_id"]),
@@ -565,3 +580,205 @@ class AuthToken(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------------------------------------------------------------------------
+# Richer workflow: task dependencies, project templates, timers, recurrence
+# ---------------------------------------------------------------------------
+
+class TaskDependency(Base):
+    """'task_id' is blocked on 'depends_on_task_id' finishing first. Both
+    tasks must live in the same agency (enforced by the composite FKs) -
+    application logic additionally enforces same-project and no-cycles at
+    creation time (see routers/tasks.py), since a DB constraint can't easily
+    express "not a longer cycle" on its own."""
+    __tablename__ = "task_dependencies"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    task_id = Column(UUID(as_uuid=False), nullable=False)
+    depends_on_task_id = Column(UUID(as_uuid=False), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["task_id", "agency_id"], ["tasks.id", "tasks.agency_id"]),
+        ForeignKeyConstraint(["depends_on_task_id", "agency_id"], ["tasks.id", "tasks.agency_id"]),
+        UniqueConstraint("task_id", "depends_on_task_id", name="uq_task_dependency_pair"),
+    )
+
+
+class ProjectTemplate(Base):
+    """A reusable set of tasks an agency spins up repeatedly - 'Website
+    Redesign' with its usual 12 tasks, already scoped internal/client-visible,
+    instead of recreating them by hand every time."""
+    __tablename__ = "project_templates"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
+    name = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    created_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("id", "agency_id", name="uq_project_template_id_agency"),
+    )
+
+
+class ProjectTemplateTask(Base):
+    __tablename__ = "project_template_tasks"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    template_id = Column(UUID(as_uuid=False), nullable=False)
+    title = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    priority = Column(Enum(TaskPriority), nullable=False, default=TaskPriority.medium)
+    visibility = Column(Enum(Visibility), nullable=False, default=Visibility.internal)
+    relative_due_days = Column(Integer, nullable=True)  # due N days after project creation
+    sort_order = Column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["template_id", "agency_id"], ["project_templates.id", "project_templates.agency_id"]),
+    )
+
+
+class TimerSession(Base):
+    """A running (or just-stopped) start/stop timer, distinct from a
+    TimeEntry - stopping a timer CREATES a TimeEntry from the elapsed time.
+    Only one active (stopped_at IS NULL) timer per user is allowed at a
+    time; starting a new one auto-stops any other running timer for that
+    user, same behavior as Toggl/Harvest."""
+    __tablename__ = "timer_sessions"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    task_id = Column(UUID(as_uuid=False), nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    started_at = Column(DateTime(timezone=True), server_default=func.now())
+    stopped_at = Column(DateTime(timezone=True), nullable=True)
+    resulting_time_entry_id = Column(UUID(as_uuid=False), nullable=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(["task_id", "agency_id"], ["tasks.id", "tasks.agency_id"]),
+    )
+
+
+class RecurringTaskTemplate(Base):
+    """'Every Monday, create a task for the weekly check-in' - a background
+    loop (see main.py) creates a real Task from this template whenever
+    next_run_at passes, then advances next_run_at to the following
+    occurrence."""
+    __tablename__ = "recurring_task_templates"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    project_id = Column(UUID(as_uuid=False), nullable=False)
+    title = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    priority = Column(Enum(TaskPriority), nullable=False, default=TaskPriority.medium)
+    visibility = Column(Enum(Visibility), nullable=False, default=Visibility.internal)
+    assignee_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)
+    frequency = Column(String, nullable=False)  # weekly | monthly
+    day_of_week = Column(Integer, nullable=True)   # 0=Monday .. 6=Sunday, for weekly
+    day_of_month = Column(Integer, nullable=True)  # 1-28, for monthly
+    is_active = Column(Boolean, nullable=False, default=True)
+    next_run_at = Column(DateTime(timezone=True), nullable=False)
+    created_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["project_id", "agency_id"], ["projects.id", "projects.agency_id"]),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Integrations
+# ---------------------------------------------------------------------------
+
+class SlackIntegration(Base):
+    """A Slack Incoming Webhook URL - the simplest real Slack integration
+    (no OAuth app registration needed, just a per-channel URL Slack gives
+    you). One per agency."""
+    __tablename__ = "slack_integrations"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False, unique=True)
+    webhook_url = Column(String, nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class WebhookSubscription(Base):
+    """Outgoing webhooks - the substance behind 'Zapier/Make support'. An
+    agency registers a URL (e.g. a Zapier 'Catch Hook' trigger URL) and
+    which event types they want; we POST a signed JSON payload whenever one
+    of those events happens. A Zapier/Make 'app' would just be this same
+    HTTP contract with a nicer setup UI on their end - the actual
+    integration point is this table + webhook_service.py."""
+    __tablename__ = "webhook_subscriptions"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
+    url = Column(String, nullable=False)
+    event_types = Column(JSON, nullable=False)  # e.g. ["task.created", "task.status_changed"]
+    secret = Column(String, nullable=False)  # HMAC-signs each delivery so the receiver can verify it's really us
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ApiKey(Base):
+    """Public API access - an agency generates a key, embeds it as a Bearer
+    token, and reaches the exact same endpoints this frontend uses (see
+    deps.py::get_session, which accepts either a normal JWT session OR a
+    valid API key). Only the HASH is stored; the raw key is shown exactly
+    once, at creation time, same principle as a password."""
+    __tablename__ = "api_keys"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
+    name = Column(String, nullable=False)
+    key_hash = Column(String, nullable=False, unique=True, index=True)
+    key_prefix = Column(String, nullable=False)  # first few chars, shown in lists so admins can tell keys apart
+    created_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class CalendarIntegration(Base):
+    """Per-user Google/Outlook OAuth tokens for calendar sync. Follows the
+    same 'works with zero config, does the real thing once real OAuth
+    credentials exist' pattern as billing/email - see calendar_service.py.
+    Requires a real registered OAuth app (Google Cloud / Azure AD) to do
+    anything beyond the not-configured fallback; this is the storage +
+    trigger-point half of that integration."""
+    __tablename__ = "calendar_integrations"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, unique=True)
+    provider = Column(String, nullable=False)  # google | outlook
+    access_token = Column(String, nullable=True)
+    refresh_token = Column(String, nullable=True)
+    token_expires_at = Column(DateTime(timezone=True), nullable=True)
+    calendar_id = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectStandup(Base):
+    """'The team on this project has a daily/weekly Meet about it.' Without
+    real Google OAuth configured, this still does something real: everyone
+    assigned to the project gets notified at the scheduled time with the
+    static meeting_link the admin set. With Google Calendar configured for
+    the organizer (see calendar_service.py), the background loop instead
+    creates a real Calendar event with a generated Meet link and invites
+    every assigned member as an attendee."""
+    __tablename__ = "project_standups"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    project_id = Column(UUID(as_uuid=False), nullable=False)
+    frequency = Column(String, nullable=False)  # daily | weekly
+    time_of_day = Column(String, nullable=False)  # "HH:MM", 24h, agency-local (no per-agency tz modeling yet)
+    day_of_week = Column(Integer, nullable=True)  # 0=Monday..6=Sunday, for weekly
+    meeting_link = Column(String, nullable=True)  # static fallback (Meet/Zoom/whatever) if no calendar integration
+    organizer_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True)
+    next_run_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        ForeignKeyConstraint(["project_id", "agency_id"], ["projects.id", "projects.agency_id"]),
+    )

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
@@ -42,11 +43,16 @@ def create_task(project_id: str, body: schemas.TaskCreate,
     if session.role == "agency_member" and project.id not in assignable_project_ids(db, session):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Not assigned to this project")
 
+    if body.parent_task_id:
+        parent = get_task_or_404(db, session, body.parent_task_id)
+        if parent.project_id != project.id:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Parent task must be in the same project")
+
     task = models.Task(
         agency_id=session.agency_id, project_id=project.id, title=body.title,
         description=body.description, priority=models.TaskPriority(body.priority),
         due_date=body.due_date, visibility=models.Visibility(body.visibility),
-        assignee_user_id=body.assignee_user_id,
+        assignee_user_id=body.assignee_user_id, parent_task_id=body.parent_task_id,
     )
     db.add(task)
     if body.assignee_user_id:
@@ -123,3 +129,106 @@ def update_task(task_id: str, body: schemas.TaskUpdate,
                                       actor_user_id=session.user_id, previous_due_date=previous_due_date)
     db.commit()
     return task
+
+
+# ---- subtasks ----
+
+@router.get("/tasks/{task_id}/subtasks", response_model=list[schemas.TaskOut])
+def list_subtasks(task_id: str, session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
+    get_task_or_404(db, session, task_id)  # 404s / visibility-gates before we look at children
+    q = db.query(models.Task).filter(models.Task.parent_task_id == task_id,
+                                      models.Task.agency_id == session.agency_id)
+    if session.role == "client_user":
+        q = q.filter(models.Task.visibility == models.Visibility.client_visible)
+    return q.all()
+
+
+# ---- dependencies ----
+
+class DependencyCreate(BaseModel):
+    depends_on_task_id: str
+
+
+def _has_path(db: Session, agency_id: str, start: str, target: str, seen: set) -> bool:
+    """DFS over the depends_on graph - used to reject a new dependency that
+    would create a cycle (A depends on B, B depends on A, directly or
+    through a longer chain)."""
+    if start == target:
+        return True
+    if start in seen:
+        return False
+    seen.add(start)
+    rows = (
+        db.query(models.TaskDependency.depends_on_task_id)
+        .filter(models.TaskDependency.task_id == start, models.TaskDependency.agency_id == agency_id)
+        .all()
+    )
+    return any(_has_path(db, agency_id, r[0], target, seen) for r in rows)
+
+
+@router.get("/tasks/{task_id}/dependencies")
+def list_dependencies(task_id: str, session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
+    get_task_or_404(db, session, task_id)
+    blocked_by = (
+        db.query(models.TaskDependency, models.Task)
+        .join(models.Task, models.TaskDependency.depends_on_task_id == models.Task.id)
+        .filter(models.TaskDependency.task_id == task_id, models.TaskDependency.agency_id == session.agency_id)
+        .all()
+    )
+    blocking = (
+        db.query(models.TaskDependency, models.Task)
+        .join(models.Task, models.TaskDependency.task_id == models.Task.id)
+        .filter(models.TaskDependency.depends_on_task_id == task_id, models.TaskDependency.agency_id == session.agency_id)
+        .all()
+    )
+    return {
+        "blocked_by": [{"dependency_id": d.id, "task_id": t.id, "title": t.title, "status": t.status.value} for d, t in blocked_by],
+        "blocking": [{"dependency_id": d.id, "task_id": t.id, "title": t.title, "status": t.status.value} for d, t in blocking],
+    }
+
+
+@router.post("/tasks/{task_id}/dependencies")
+def create_dependency(task_id: str, body: DependencyCreate,
+                       session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+    task = get_task_or_404(db, session, task_id)
+    depends_on = get_task_or_404(db, session, body.depends_on_task_id)
+
+    if task.id == depends_on.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A task can't depend on itself")
+    if task.project_id != depends_on.project_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Dependencies must be within the same project")
+
+    if _has_path(db, session.agency_id, depends_on.id, task.id, set()):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That would create a circular dependency")
+
+    existing = (
+        db.query(models.TaskDependency)
+        .filter(models.TaskDependency.task_id == task_id,
+                models.TaskDependency.depends_on_task_id == body.depends_on_task_id)
+        .first()
+    )
+    if existing:
+        return {"status": "already exists", "id": existing.id}
+
+    dep = models.TaskDependency(agency_id=session.agency_id, task_id=task_id,
+                                 depends_on_task_id=body.depends_on_task_id)
+    db.add(dep)
+    db.commit()
+    db.refresh(dep)
+    return {"status": "created", "id": dep.id}
+
+
+@router.delete("/tasks/{task_id}/dependencies/{dependency_id}")
+def delete_dependency(task_id: str, dependency_id: str,
+                       session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+    dep = (
+        db.query(models.TaskDependency)
+        .filter(models.TaskDependency.id == dependency_id, models.TaskDependency.task_id == task_id,
+                models.TaskDependency.agency_id == session.agency_id)
+        .first()
+    )
+    if not dep:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Dependency not found")
+    db.delete(dep)
+    db.commit()
+    return {"status": "deleted"}

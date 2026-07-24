@@ -1,8 +1,8 @@
-"""self-serve signup, password reset, email verification, 2fa, billing, platform admin, account deletion
+"""task deps and subtasks, project templates, timer, recurring tasks, time entry approval, slack, webhooks, api keys, calendar, standups
 
-Revision ID: 63b1b8b7020a
+Revision ID: f6f3dc5cb15c
 Revises: 
-Create Date: 2026-07-23 22:52:54.845918
+Create Date: 2026-07-24 06:33:13.863447
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '63b1b8b7020a'
+revision: str = 'f6f3dc5cb15c'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -61,6 +61,21 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('user_id', 'agency_id', name='uq_agency_membership_user_agency')
     )
+    op.create_table('api_keys',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('name', sa.String(), nullable=False),
+    sa.Column('key_hash', sa.String(), nullable=False),
+    sa.Column('key_prefix', sa.String(), nullable=False),
+    sa.Column('created_by_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('last_used_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('revoked_at', sa.DateTime(timezone=True), nullable=True),
+    sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
+    sa.ForeignKeyConstraint(['created_by_user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_index(op.f('ix_api_keys_key_hash'), 'api_keys', ['key_hash'], unique=True)
     op.create_table('auth_tokens',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
@@ -73,6 +88,19 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id')
     )
     op.create_index(op.f('ix_auth_tokens_token'), 'auth_tokens', ['token'], unique=True)
+    op.create_table('calendar_integrations',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('provider', sa.String(), nullable=False),
+    sa.Column('access_token', sa.String(), nullable=True),
+    sa.Column('refresh_token', sa.String(), nullable=True),
+    sa.Column('token_expires_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('calendar_id', sa.String(), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('user_id')
+    )
     op.create_table('clients',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -115,6 +143,30 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
+    op.create_table('project_templates',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('name', sa.String(), nullable=False),
+    sa.Column('description', sa.Text(), nullable=True),
+    sa.Column('created_by_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
+    sa.ForeignKeyConstraint(['created_by_user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('id', 'agency_id', name='uq_project_template_id_agency')
+    )
+    op.create_table('slack_integrations',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('webhook_url', sa.String(), nullable=False),
+    sa.Column('is_active', sa.Boolean(), nullable=False),
+    sa.Column('created_by_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
+    sa.ForeignKeyConstraint(['created_by_user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('agency_id')
+    )
     op.create_table('team_messages',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -123,6 +175,19 @@ def upgrade() -> None:
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
     sa.ForeignKeyConstraint(['author_user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_table('webhook_subscriptions',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('url', sa.String(), nullable=False),
+    sa.Column('event_types', sa.JSON(), nullable=False),
+    sa.Column('secret', sa.String(), nullable=False),
+    sa.Column('is_active', sa.Boolean(), nullable=False),
+    sa.Column('created_by_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
+    sa.ForeignKeyConstraint(['created_by_user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('client_log_entries',
@@ -183,6 +248,19 @@ def upgrade() -> None:
     )
     op.create_index(op.f('ix_invites_token'), 'invites', ['token'], unique=True)
     op.create_index('uq_pending_invite_slot', 'invites', ['agency_id', 'email', 'role', 'client_id'], unique=True, postgresql_where=sa.text("status = 'pending'"))
+    op.create_table('project_template_tasks',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('template_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('title', sa.String(), nullable=False),
+    sa.Column('description', sa.Text(), nullable=True),
+    sa.Column('priority', sa.Enum('low', 'medium', 'high', 'urgent', name='taskpriority'), nullable=False),
+    sa.Column('visibility', sa.Enum('internal', 'client_visible', name='visibility'), nullable=False),
+    sa.Column('relative_due_days', sa.Integer(), nullable=True),
+    sa.Column('sort_order', sa.Integer(), nullable=False),
+    sa.ForeignKeyConstraint(['template_id', 'agency_id'], ['project_templates.id', 'project_templates.agency_id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
     op.create_table('projects',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -218,10 +296,48 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('project_id', 'user_id', name='uq_assignment_project_user')
     )
+    op.create_table('project_standups',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('project_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('frequency', sa.String(), nullable=False),
+    sa.Column('time_of_day', sa.String(), nullable=False),
+    sa.Column('day_of_week', sa.Integer(), nullable=True),
+    sa.Column('meeting_link', sa.String(), nullable=True),
+    sa.Column('organizer_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('is_active', sa.Boolean(), nullable=False),
+    sa.Column('next_run_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['organizer_user_id'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['project_id', 'agency_id'], ['projects.id', 'projects.agency_id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_table('recurring_task_templates',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('project_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('title', sa.String(), nullable=False),
+    sa.Column('description', sa.Text(), nullable=True),
+    sa.Column('priority', sa.Enum('low', 'medium', 'high', 'urgent', name='taskpriority'), nullable=False),
+    sa.Column('visibility', sa.Enum('internal', 'client_visible', name='visibility'), nullable=False),
+    sa.Column('assignee_user_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('frequency', sa.String(), nullable=False),
+    sa.Column('day_of_week', sa.Integer(), nullable=True),
+    sa.Column('day_of_month', sa.Integer(), nullable=True),
+    sa.Column('is_active', sa.Boolean(), nullable=False),
+    sa.Column('next_run_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('created_by_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['assignee_user_id'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['created_by_user_id'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['project_id', 'agency_id'], ['projects.id', 'projects.agency_id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
     op.create_table('tasks',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('project_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('parent_task_id', sa.UUID(as_uuid=False), nullable=True),
     sa.Column('title', sa.String(), nullable=False),
     sa.Column('description', sa.Text(), nullable=True),
     sa.Column('status', sa.Enum('todo', 'in_progress', 'in_review', 'done', name='taskstatus'), nullable=False),
@@ -232,6 +348,7 @@ def upgrade() -> None:
     sa.Column('due_reminder_sent_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['assignee_user_id'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['parent_task_id', 'agency_id'], ['tasks.id', 'tasks.agency_id'], ),
     sa.ForeignKeyConstraint(['project_id', 'agency_id'], ['projects.id', 'projects.agency_id'], ),
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('id', 'agency_id', name='uq_task_id_agency')
@@ -295,6 +412,17 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['submission_id', 'agency_id'], ['intake_form_submissions.id', 'intake_form_submissions.agency_id'], ),
     sa.PrimaryKeyConstraint('id')
     )
+    op.create_table('task_dependencies',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('task_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('depends_on_task_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['depends_on_task_id', 'agency_id'], ['tasks.id', 'tasks.agency_id'], ),
+    sa.ForeignKeyConstraint(['task_id', 'agency_id'], ['tasks.id', 'tasks.agency_id'], ),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('task_id', 'depends_on_task_id', name='uq_task_dependency_pair')
+    )
     op.create_table('time_entries',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -306,7 +434,24 @@ def upgrade() -> None:
     sa.Column('date', sa.Date(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.Column('edited_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('approval_status', sa.String(), nullable=False),
+    sa.Column('approved_by_user_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('approved_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('started_from_timer', sa.Boolean(), nullable=False),
+    sa.ForeignKeyConstraint(['approved_by_user_id'], ['users.id'], ),
     sa.ForeignKeyConstraint(['assignee_user_id_at_time'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['task_id', 'agency_id'], ['tasks.id', 'tasks.agency_id'], ),
+    sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_table('timer_sessions',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('task_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('started_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('stopped_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('resulting_time_entry_id', sa.UUID(as_uuid=False), nullable=True),
     sa.ForeignKeyConstraint(['task_id', 'agency_id'], ['tasks.id', 'tasks.agency_id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
@@ -316,27 +461,38 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # ### commands auto generated by Alembic - please adjust! ###
+    op.drop_table('timer_sessions')
     op.drop_table('time_entries')
+    op.drop_table('task_dependencies')
     op.drop_table('project_requests')
     op.drop_table('intake_submission_files')
     op.drop_table('file_attachments')
     op.drop_table('comments')
     op.drop_table('tasks')
+    op.drop_table('recurring_task_templates')
+    op.drop_table('project_standups')
     op.drop_table('project_assignments')
     op.drop_table('intake_form_submissions')
     op.drop_table('projects')
+    op.drop_table('project_template_tasks')
     op.drop_index('uq_pending_invite_slot', table_name='invites', postgresql_where=sa.text("status = 'pending'"))
     op.drop_index(op.f('ix_invites_token'), table_name='invites')
     op.drop_table('invites')
     op.drop_table('form_requests')
     op.drop_table('client_memberships')
     op.drop_table('client_log_entries')
+    op.drop_table('webhook_subscriptions')
     op.drop_table('team_messages')
+    op.drop_table('slack_integrations')
+    op.drop_table('project_templates')
     op.drop_table('notifications')
     op.drop_table('intake_forms')
     op.drop_table('clients')
+    op.drop_table('calendar_integrations')
     op.drop_index(op.f('ix_auth_tokens_token'), table_name='auth_tokens')
     op.drop_table('auth_tokens')
+    op.drop_index(op.f('ix_api_keys_key_hash'), table_name='api_keys')
+    op.drop_table('api_keys')
     op.drop_table('agency_memberships')
     op.drop_index(op.f('ix_users_email'), table_name='users')
     op.drop_table('users')

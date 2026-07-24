@@ -19,6 +19,8 @@ internal/client-visible, since staff can see internal content anyway.
 from sqlalchemy.orm import Session
 
 from . import models
+from .webhook_service import dispatch_event
+from .slack_service import post_to_slack
 
 
 def _create(db: Session, *, agency_id: str, user_id: str, type: str, title: str,
@@ -80,6 +82,9 @@ def notify_task_created(db: Session, *, agency_id: str, task, project, actor_use
         notify_task_assigned(db, agency_id=agency_id, assignee_user_id=task.assignee_user_id,
                               task_title=task.title, project_id=project.id, task_id=task.id,
                               actor_user_id=actor_user_id, previous_assignee_id=None)
+    post_to_slack(db, agency_id=agency_id, text=f"\U0001F4CB New task in *{project.name}*: {task.title}")
+    dispatch_event(db, agency_id=agency_id, event_type="task.created",
+                   data={"task_id": task.id, "title": task.title, "project_id": project.id})
 
 
 def notify_task_assigned(db: Session, *, agency_id: str, assignee_user_id: str, task_title: str,
@@ -119,6 +124,8 @@ def notify_task_status_changed(db: Session, *, agency_id: str, task, project, ac
             _create(db, agency_id=agency_id, user_id=uid, type="task_status_changed",
                     title=f"\"{task.title}\" is now {task.status.value.replace('_', ' ')}",
                     project_id=project.id, task_id=task.id, detail=detail)
+    dispatch_event(db, agency_id=agency_id, event_type="task.status_changed",
+                   data={"task_id": task.id, "title": task.title, "from": previous_status, "to": task.status.value})
 
 
 def notify_task_priority_changed(db: Session, *, agency_id: str, task, project, actor_user_id: str,
@@ -171,6 +178,9 @@ def notify_project_created(db: Session, *, agency_id: str, project, actor_user_i
     actor = _name(db, actor_user_id)
     notify_admins(db, agency_id=agency_id, title=f"New project: \"{project.name}\"",
                   project_id=project.id, exclude_user_id=actor_user_id, detail={"actor": actor})
+    post_to_slack(db, agency_id=agency_id, text=f"\U0001F680 New project created: *{project.name}*")
+    dispatch_event(db, agency_id=agency_id, event_type="project.created",
+                   data={"project_id": project.id, "name": project.name})
 
 
 def notify_project_member_assigned(db: Session, *, agency_id: str, project, member_user_id: str,
@@ -202,6 +212,8 @@ def notify_comment_posted(db: Session, *, agency_id: str, task, project, author,
 
     notify_admins(db, agency_id=agency_id, title=f"{author.name} commented on \"{task.title}\"",
                   project_id=project.id, task_id=task.id, exclude_user_id=actor_user_id, detail=detail)
+    dispatch_event(db, agency_id=agency_id, event_type="comment.posted",
+                   data={"task_id": task.id, "author": author.name, "comment": body_text[:280]})
 
 
 # ---- files ----
@@ -252,6 +264,15 @@ def notify_time_logged(db: Session, *, agency_id: str, logger_name: str, task, p
                 project_id=project.id, task_id=task.id, detail=detail)
 
 
+def notify_time_entry_reviewed(db: Session, *, agency_id: str, logger_user_id: str, task_title: str,
+                                approval_status: str, reviewer_name: str, task_id: str, project_id: str):
+    label = "approved" if approval_status == "approved" else "rejected"
+    _create(db, agency_id=agency_id, user_id=logger_user_id, type="time_entry_reviewed",
+            title=f"{reviewer_name} {label} your logged time on \"{task_title}\"",
+            task_id=task_id, project_id=project_id,
+            detail={"actor": reviewer_name, "task": task_title, "status": approval_status})
+
+
 # ---- invites / accounts ----
 
 def notify_invite_accepted(db: Session, *, agency_id: str, admin_user_id: str,
@@ -295,6 +316,14 @@ def notify_member_put_on_standby(db: Session, *, agency_id: str, member_user_id:
             title=f"{actor} put you on standby",
             body="You've been unassigned from everything - you'll see projects again once reassigned.",
             detail={"actor": actor})
+
+
+def notify_standup_reminder(db: Session, *, agency_id: str, project, member_user_id: str, meeting_link: str,
+                             calendar_event_created: bool):
+    detail = {"project": project.name}
+    body = "Calendar invite sent" if calendar_event_created else (meeting_link or "No meeting link set")
+    _create(db, agency_id=agency_id, user_id=member_user_id, type="standup_reminder",
+            title=f"Standup starting soon: \"{project.name}\"", body=body, project_id=project.id, detail=detail)
 
 
 # ---- client / team messaging ----

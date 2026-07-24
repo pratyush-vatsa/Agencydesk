@@ -5,11 +5,15 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
+import hashlib
+
 from .database import get_db
 from .auth import decode_token
 from . import models
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+API_KEY_PREFIX = "ad_live_"
 
 
 @dataclass
@@ -56,9 +60,35 @@ def get_login_user_id(
 
 def get_session(
     creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
 ) -> SessionContext:
     if creds is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing token")
+
+    # API keys look nothing like a JWT (no dots, fixed prefix) - check that
+    # cheaply before ever trying to decode as a token, so a well-formed key
+    # doesn't have to fail JWT parsing first.
+    if creds.credentials.startswith(API_KEY_PREFIX):
+        key_hash = hashlib.sha256(creds.credentials.encode()).hexdigest()
+        api_key = (
+            db.query(models.ApiKey)
+            .filter(models.ApiKey.key_hash == key_hash, models.ApiKey.revoked_at.is_(None))
+            .first()
+        )
+        if not api_key:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or revoked API key")
+        from datetime import datetime, timezone
+        api_key.last_used_at = datetime.now(timezone.utc)
+        db.commit()
+        creator = db.query(models.User).get(api_key.created_by_user_id)
+        # An API key grants full agency-staff access, scoped to the one
+        # agency it was created for - the same endpoints the frontend uses,
+        # not a separate reduced surface.
+        return SessionContext(
+            user_id=api_key.created_by_user_id, agency_id=api_key.agency_id, role="agency_admin",
+            client_id=None, name=f"API key ({api_key.name})" if not creator else creator.name,
+        )
+
     payload = decode_token(creds.credentials)
     if not payload or payload.get("type") != "session":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired session")

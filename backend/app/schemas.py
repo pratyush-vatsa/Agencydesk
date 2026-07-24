@@ -135,6 +135,7 @@ class TaskCreate(BaseModel):
     due_date: Optional[date] = None
     visibility: str = "internal"
     assignee_user_id: Optional[str] = None
+    parent_task_id: Optional[str] = None
 
 
 class TaskUpdate(BaseModel):
@@ -150,6 +151,7 @@ class TaskUpdate(BaseModel):
 class TaskOut(BaseModel):
     id: str
     project_id: str
+    parent_task_id: Optional[str] = None
     title: str
     description: Optional[str]
     status: str
@@ -227,6 +229,10 @@ class TimeEntryOut(BaseModel):
     note: Optional[str]
     date: date
     edited_at: Optional[datetime] = None
+    approval_status: str = "pending"
+    approved_by_user_id: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    started_from_timer: bool = False
 
     class Config:
         from_attributes = True

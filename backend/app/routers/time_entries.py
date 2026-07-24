@@ -4,9 +4,9 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
-from ..deps import require_agency_staff, SessionContext
+from ..deps import require_agency_staff, require_agency_admin, SessionContext
 from ..access import get_task_or_404
-from ..notifications import notify_time_logged
+from ..notifications import notify_time_logged, notify_time_entry_reviewed
 
 router = APIRouter(tags=["time-entries"])
 
@@ -71,4 +71,44 @@ def update_time_entry(entry_id: str, body: schemas.TimeEntryUpdate,
     entry.edited_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(entry)
+    return entry
+
+
+@router.patch("/time-entries/{entry_id}/approve", response_model=schemas.TimeEntryOut)
+def approve_time_entry(entry_id: str, session: SessionContext = Depends(require_agency_admin),
+                        db: Session = Depends(get_db)):
+    return _review_entry(entry_id, "approved", session, db)
+
+
+@router.patch("/time-entries/{entry_id}/reject", response_model=schemas.TimeEntryOut)
+def reject_time_entry(entry_id: str, session: SessionContext = Depends(require_agency_admin),
+                       db: Session = Depends(get_db)):
+    return _review_entry(entry_id, "rejected", session, db)
+
+
+def _review_entry(entry_id: str, approval_status: str, session: SessionContext, db: Session):
+    """Shared by approve/reject - a member logs time, an admin signs off
+    before it's 'final'. Useful the moment invoicing sits on top of this:
+    you don't want to bill a client for hours nobody's reviewed."""
+    entry = (
+        db.query(models.TimeEntry)
+        .filter(models.TimeEntry.id == entry_id, models.TimeEntry.agency_id == session.agency_id)
+        .first()
+    )
+    if not entry:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Time entry not found")
+
+    entry.approval_status = approval_status
+    entry.approved_by_user_id = session.user_id
+    entry.approved_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(entry)
+
+    task = db.query(models.Task).get(entry.task_id)
+    reviewer = db.query(models.User).get(session.user_id)
+    if entry.user_id != session.user_id:
+        notify_time_entry_reviewed(db, agency_id=session.agency_id, logger_user_id=entry.user_id,
+                                    task_title=task.title, approval_status=approval_status,
+                                    reviewer_name=reviewer.name, task_id=task.id, project_id=task.project_id)
+        db.commit()
     return entry
