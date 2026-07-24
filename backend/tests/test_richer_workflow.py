@@ -466,6 +466,41 @@ def test_slack_status_when_not_connected():
     assert r.json() == {"connected": False}
 
 
+def test_slack_fires_for_status_changes_and_comments_not_just_creation():
+    """The exact gap a user found: Slack was only ever wired into task/
+    project creation, even though status changes and comments were
+    documented as included too. Mocks the actual HTTP call so this can be
+    proven without a real Slack workspace."""
+    from unittest.mock import patch
+
+    agency = make_agency("Agency")
+    admin = make_user("admin@slackfiretest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@slackfiretest.dev", agency)
+
+    client.put("/integrations/slack", json={"webhook_url": "https://hooks.slack.example.invalid/x"},
+               headers=auth_headers(token))
+
+    task = make_task(agency, project, title="Slack test task")
+
+    with patch("app.slack_service.requests.post") as mock_post:
+        mock_post.return_value.status_code = 200
+
+        client.patch(f"/tasks/{task}", json={"status": "in_progress"}, headers=auth_headers(token))
+        assert mock_post.called, "status change should have posted to Slack"
+        status_call_text = mock_post.call_args.kwargs["json"]["text"]
+        assert "in progress" in status_call_text.lower()
+
+        mock_post.reset_mock()
+        client.post(f"/tasks/{task}/comments", json={"body": "Looks good", "visibility": "internal"},
+                    headers=auth_headers(token))
+        assert mock_post.called, "posting a comment should have posted to Slack"
+        comment_call_text = mock_post.call_args.kwargs["json"]["text"]
+        assert "Looks good" in comment_call_text
+
+
 def test_slack_test_send_fails_gracefully_with_a_fake_webhook_url():
     agency = make_agency("Agency")
     admin = make_user("admin@slacktest2.dev")

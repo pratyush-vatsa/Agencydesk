@@ -104,7 +104,7 @@ source venv/bin/activate
 DATABASE_URL=postgresql://postgres:postgres@localhost/agencydesk_test pytest tests/ -v
 ```
 
-**92 tests**, organized by feature area:
+**93 tests**, organized by feature area:
 
 - `test_tenant_isolation.py` — cross-tenant reads/writes always 404, never leak via list endpoints
 - `test_client_visibility.py` — internal content is blocked on every path (list, direct fetch, comments, files, dashboard aggregation), and client-authored comments can't be smuggled in as internal
@@ -403,14 +403,22 @@ task/project model.
 
 ### Slack — free, ~2 minutes
 
+**This is an agency-wide setting, not a personal one** - one admin connects
+it once (same as billing or invites), and from then on it posts activity
+from *any* staff member to whoever's watching that Slack channel, not just
+the admin who set it up.
+
 1. In Slack: **Settings → Manage apps → (or workspace admin) → search
    "Incoming Webhooks"** → add it to a channel. Slack gives you a URL
    starting with `https://hooks.slack.com/services/...`.
 2. In AgencyDesk: sidebar → Integrations → paste that URL → Connect.
-3. Click "Send test message" to confirm it landed in the right channel.
+3. Click "Send test message" **once**, just to confirm the connection
+   itself works and lands in the right channel - this button is a
+   diagnostic, not something you need to click again. After that,
+   real activity posts automatically with no further action needed.
 
-Currently wired into a representative subset of events (task created, task
-status changed, comment posted, project created) - documented in
+Wired into a representative subset of events (task created, task status
+changed, comment posted, project created) - documented in
 `app/notifications.py`, not literally every single event in the system.
 
 ### Outgoing webhooks (the Zapier / Make integration point) — free

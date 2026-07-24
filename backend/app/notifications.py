@@ -126,6 +126,8 @@ def notify_task_status_changed(db: Session, *, agency_id: str, task, project, ac
                     project_id=project.id, task_id=task.id, detail=detail)
     dispatch_event(db, agency_id=agency_id, event_type="task.status_changed",
                    data={"task_id": task.id, "title": task.title, "from": previous_status, "to": task.status.value})
+    post_to_slack(db, agency_id=agency_id,
+                  text=f"\U0001F504 *{task.title}* moved to *{task.status.value.replace('_', ' ')}*")
 
 
 def notify_task_priority_changed(db: Session, *, agency_id: str, task, project, actor_user_id: str,
@@ -247,6 +249,8 @@ def notify_comment_posted(db: Session, *, agency_id: str, task, project, author,
                   project_id=project.id, task_id=task.id, exclude_user_id=actor_user_id, detail=detail)
     dispatch_event(db, agency_id=agency_id, event_type="comment.posted",
                    data={"task_id": task.id, "author": author.name, "comment": body_text[:280]})
+    post_to_slack(db, agency_id=agency_id,
+                  text=f"\U0001F4AC {author.name} commented on *{task.title}*: {body_text[:200]}")
 
 
 # ---- files ----
