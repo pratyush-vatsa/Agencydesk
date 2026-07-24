@@ -40,6 +40,7 @@ class SessionResponse(BaseModel):
     name: str
     user_id: str
     is_superadmin: bool = False
+    totp_enabled: bool = False
 
 
 # ---- invites ----

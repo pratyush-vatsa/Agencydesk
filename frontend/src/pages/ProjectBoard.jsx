@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Plus, Users, UserMinus, MessageSquare, Repeat } from "lucide-react";
 import { useAuth } from "../AuthContext";
@@ -22,6 +22,7 @@ export default function ProjectBoard() {
   const [projectTeam, setProjectTeam] = useState([]); // who's actually assigned to this project
   const [error, setError] = useState("");
   const [showNewTask, setShowNewTask] = useState(false);
+  const newTaskFormRef = useRef(null);
   const [showTeam, setShowTeam] = useState(false);
   const [form, setForm] = useState({ title: "", visibility: "internal", priority: "medium", start_date: "", due_date: "", assignee_user_id: "" });
   const [activeTaskId, setActiveTaskId] = useState(null);
@@ -67,6 +68,17 @@ export default function ProjectBoard() {
     const interval = setInterval(() => load(true), 5000);
     return () => clearInterval(interval);
   }, [projectId]);
+
+  useEffect(() => {
+    if (!showNewTask) return;
+    function handleClickOutside(e) {
+      if (newTaskFormRef.current && !newTaskFormRef.current.contains(e.target)) {
+        setShowNewTask(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [showNewTask]);
 
   async function createTask(e) {
     e.preventDefault();
@@ -145,10 +157,10 @@ export default function ProjectBoard() {
           )}
         </div>
         <div style={{ display: "flex", gap: 10 }}>
-          {isAdmin && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}><Users size={15} /> Team</button>}
+          {isStaff && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}><Users size={15} /> Team</button>}
           {isStaff && <button className="btn secondary" onClick={() => setShowMessageClient(true)}><MessageSquare size={15} /> Message client</button>}
-          {isStaff && <button className="btn secondary" onClick={() => setShowAutomations(true)}><Repeat size={15} /> Automations</button>}
-          {isStaff && <button className="btn" onClick={() => setShowNewTask((s) => !s)}><Plus size={15} /> New task</button>}
+          {isAdmin && <button className="btn secondary" onClick={() => setShowAutomations(true)}><Repeat size={15} /> Automations</button>}
+          {isStaff && <button className="btn" onClick={() => setShowNewTask(true)}><Plus size={15} /> New task</button>}
         </div>
       </div>
 
@@ -192,17 +204,17 @@ export default function ProjectBoard() {
         </div>
       )}
 
-      {showTeam && isAdmin && (
+      {showTeam && isStaff && (
         <div className="card" style={{ marginBottom: 20 }}>
-          <div className="section-title" style={{ marginTop: 0 }}>Assigned to this project</div>
+          <div className="section-title" style={{ marginTop: 0 }}>Working on this project</div>
           {projectTeam.length === 0 && <p className="muted">Nobody assigned yet - agency_members can't see this project until they are.</p>}
           {projectTeam.map((m) => (
             <div key={m.user_id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0" }}>
               <span>{m.name}</span>
-              <button className="btn secondary" onClick={() => unassign(m.user_id)}><UserMinus size={13} /> Unassign</button>
+              {isAdmin && <button className="btn secondary" onClick={() => unassign(m.user_id)}><UserMinus size={13} /> Unassign</button>}
             </div>
           ))}
-          {unassignedMembers.length > 0 && (
+          {isAdmin && unassignedMembers.length > 0 && (
             <div style={{ marginTop: 12 }}>
               <label className="muted" style={{ fontSize: 12.5, fontWeight: 600 }}>Add a member</label>
               <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
@@ -217,7 +229,7 @@ export default function ProjectBoard() {
       )}
 
       {showNewTask && (
-        <form className="card" style={{ marginBottom: 20 }} onSubmit={createTask}>
+        <form ref={newTaskFormRef} className="card" style={{ marginBottom: 20 }} onSubmit={createTask}>
           <div className="field">
             <label>Title</label>
             <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
@@ -259,7 +271,10 @@ export default function ProjectBoard() {
               </select>
             </div>
           </div>
-          <button className="btn">Create task</button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn">Create task</button>
+            <button type="button" className="btn secondary" onClick={() => setShowNewTask(false)}>Cancel</button>
+          </div>
         </form>
       )}
 

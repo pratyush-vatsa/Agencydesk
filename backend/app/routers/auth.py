@@ -143,7 +143,7 @@ def select_context(
         token = create_session_token(user_id=user_id, agency_id=agency.id, role=m.role.value, name=user.name)
         return schemas.SessionResponse(access_token=token, role=m.role.value,
                                         agency_id=agency.id, agency_name=agency.name, name=user.name,
-                                        user_id=user_id, is_superadmin=user.is_superadmin)
+                                        user_id=user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled)
 
     elif body.kind == "client":
         if not body.client_id:
@@ -164,7 +164,7 @@ def select_context(
                                       client_id=body.client_id, name=user.name)
         return schemas.SessionResponse(access_token=token, role="client_user",
                                         agency_id=agency.id, agency_name=agency.name,
-                                        client_id=body.client_id, name=user.name, user_id=user_id, is_superadmin=user.is_superadmin)
+                                        client_id=body.client_id, name=user.name, user_id=user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled)
     else:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "kind must be 'agency' or 'client'")
 
@@ -192,7 +192,7 @@ def refresh_session(session: SessionContext = Depends(get_session), db: Session 
                                       client_id=session.client_id, name=user.name)
         return schemas.SessionResponse(access_token=token, role="client_user", agency_id=agency.id,
                                         agency_name=agency.name, client_id=session.client_id,
-                                        name=user.name, user_id=session.user_id, is_superadmin=user.is_superadmin)
+                                        name=user.name, user_id=session.user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled)
 
     m = (
         db.query(models.AgencyMembership)
@@ -205,7 +205,7 @@ def refresh_session(session: SessionContext = Depends(get_session), db: Session 
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This access has been revoked")
     token = create_session_token(user_id=session.user_id, agency_id=agency.id, role=m.role.value, name=user.name)
     return schemas.SessionResponse(access_token=token, role=m.role.value, agency_id=agency.id,
-                                    agency_name=agency.name, name=user.name, user_id=session.user_id, is_superadmin=user.is_superadmin)
+                                    agency_name=agency.name, name=user.name, user_id=session.user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled)
 
 
 # ---- password reset ----
@@ -282,7 +282,19 @@ def resend_verification(user_id: str = Depends(get_login_user_id), db: Session =
 
 @router.post("/2fa/setup")
 def setup_2fa(user_id: str = Depends(get_login_user_id), db: Session = Depends(get_db)):
+    """
+    Generates a new pending secret. Deliberately refuses to do this again
+    once 2FA is already ENABLED and confirmed - silently regenerating the
+    secret at that point would desync the server from whatever's already
+    scanned into the person's authenticator app, locking them out on their
+    next login with no indication why. Turn it off first (which requires a
+    valid current code, proving you still have the working app) if you
+    genuinely want to redo setup from scratch.
+    """
     user = db.query(models.User).get(user_id)
+    if user.totp_enabled:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                             "2FA is already enabled. Disable it first if you want to set it up again.")
     secret = pyotp.random_base32()
     user.totp_secret = secret
     db.commit()

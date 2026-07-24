@@ -161,6 +161,41 @@ def test_2fa_setup_enable_and_login_challenge():
     assert len(r.json()["contexts"]) == 1
 
 
+def test_session_reports_real_2fa_status_and_setup_refuses_to_regenerate_when_already_enabled():
+    """The exact lockout bug that was reported: the frontend had no way to
+    know 2FA was already enabled (it only tracked local state that reset
+    on every page load), so a user could click "Set up 2FA" a second time
+    and silently get a brand-new secret while their authenticator app still
+    had the old one scanned in - enabled stayed True, but the code they
+    typed from their real app could never match the new, un-scanned secret
+    again. Two independent fixes, both proven here: the session now
+    reports the real totp_enabled status, and /2fa/setup itself refuses to
+    hand out a new secret once 2FA is already confirmed enabled."""
+    agency = make_agency("Lockout Agency")
+    admin = make_user("admin@lockouttest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    session_token = login_and_select("admin@lockouttest.dev", agency)
+
+    secret = client.post("/auth/2fa/setup", headers=auth_headers(session_token)).json()["secret"]
+    client.post("/auth/2fa/enable", json={"code": pyotp.TOTP(secret).now()}, headers=auth_headers(session_token))
+
+    # The session now correctly reports 2FA as enabled - this is what the
+    # frontend uses instead of local-only state that used to reset.
+    r = client.post("/auth/refresh-session", headers=auth_headers(session_token))
+    assert r.json()["totp_enabled"] is True
+
+    # Calling setup again (exactly what happened in the real bug report)
+    # must NOT silently hand out a new secret while still enabled.
+    r = client.post("/auth/2fa/setup", headers=auth_headers(session_token))
+    assert r.status_code == 400
+
+    # The ORIGINAL secret/code still works - nothing was overwritten.
+    login_resp = client.post("/auth/login", json={"email": "admin@lockouttest.dev", "password": "password123"})
+    mfa_token = login_resp.json()["mfa_token"]
+    r = client.post("/auth/login/verify-2fa", json={"mfa_token": mfa_token, "code": pyotp.TOTP(secret).now()})
+    assert r.status_code == 200
+
+
 def test_2fa_disable_requires_correct_code():
     agency = make_agency("2FA Agency 2")
     admin = make_user("admin@2fatest2.dev")

@@ -241,6 +241,69 @@ def test_template_with_dependencies_recreates_them_on_instantiation():
     assert [d["title"] for d in r.json()["blocked_by"]] == ["Design"]
 
 
+def test_deadline_reminders_fire_daily_for_last_three_days():
+    from datetime import date, timedelta
+    from app.main import _run_deadline_reminders
+
+    agency = make_agency("Agency")
+    admin = make_user("admin@deadlinetest.dev")
+    member = make_user("member@deadlinetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+
+    task = make_task(agency, project, title="Deadline task", assignee_user_id=member)
+    d = db()
+    two_days_out = date.today() + timedelta(days=2)
+    d.query(models.Task).filter(models.Task.id == task).update({"due_date": two_days_out})
+    d.query(models.Project).filter(models.Project.id == project).update({"due_date": two_days_out})
+    d.commit()
+    d.close()
+
+    _run_deadline_reminders()
+
+    member_token = login_and_select("member@deadlinetest.dev", agency)
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert any(n["type"] == "task_deadline_approaching" for n in notifs)
+    assert any(n["type"] == "project_deadline_approaching" for n in notifs)
+
+    # Running it again the same day must NOT double-send.
+    count_before = len(notifs)
+    _run_deadline_reminders()
+    notifs_after = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert len(notifs_after) == count_before
+
+
+def test_deadline_reminder_does_not_fire_outside_the_three_day_window():
+    from datetime import date, timedelta
+    from app.main import _run_deadline_reminders
+
+    agency = make_agency("Agency")
+    admin = make_user("admin@deadlinetest2.dev")
+    member = make_user("member@deadlinetest2.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    task = make_task(agency, project, title="Far off task", assignee_user_id=member)
+    d = db()
+    far_out = date.today() + timedelta(days=10)
+    d.query(models.Task).filter(models.Task.id == task).update({"due_date": far_out})
+    d.commit()
+    d.close()
+
+    _run_deadline_reminders()
+
+    member_token = login_and_select("member@deadlinetest2.dev", agency)
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert not any(n["type"] == "task_deadline_approaching" for n in notifs)
+
+
 def test_task_dependency_created_and_listed():
     agency = make_agency("Agency")
     admin = make_user("admin@deptest.dev")
@@ -435,6 +498,7 @@ def test_create_recurring_task_computes_next_run_at():
 
     r = client.post("/recurring-tasks", json={
         "project_id": project, "title": "Weekly check-in", "frequency": "weekly", "day_of_week": 0,
+        "assignee_user_id": admin,
     }, headers=auth_headers(token))
     assert r.status_code == 200
     assert "next_run_at" in r.json()
@@ -451,7 +515,8 @@ def test_recurring_task_requires_day_of_week_when_weekly():
     project = make_project(agency, client_co)
     token = login_and_select("admin@recurtest2.dev", agency)
 
-    r = client.post("/recurring-tasks", json={"project_id": project, "title": "Bad", "frequency": "weekly"},
+    r = client.post("/recurring-tasks", json={"project_id": project, "title": "Bad", "frequency": "weekly",
+                                                "assignee_user_id": admin},
                      headers=auth_headers(token))
     assert r.status_code == 400
 
@@ -621,6 +686,7 @@ def test_weekly_standup_requires_day_of_week():
     project = make_project(agency, client_co)
     token = login_and_select("admin@standuptest2.dev", agency)
 
-    r = client.post(f"/projects/{project}/standups", json={"frequency": "weekly", "time_of_day": "09:00"},
+    r = client.post(f"/projects/{project}/standups", json={"frequency": "weekly", "time_of_day": "09:00",
+                                                              "meeting_link": "https://meet.google.com/abc-defg-hij"},
                      headers=auth_headers(token))
     assert r.status_code == 400

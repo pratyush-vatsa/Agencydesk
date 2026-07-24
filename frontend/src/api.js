@@ -189,8 +189,6 @@ export const api = {
   // ---- recurring tasks ----
   listRecurringTasks: (token) => request("/recurring-tasks", { token }),
   createRecurringTask: (token, body) => request("/recurring-tasks", { method: "POST", token, body }),
-  toggleRecurringTask: (token, id, isActive) =>
-    request(`/recurring-tasks/${id}?is_active=${isActive}`, { method: "PATCH", token }),
   deleteRecurringTask: (token, id) => request(`/recurring-tasks/${id}`, { method: "DELETE", token }),
 
   // ---- Slack ----

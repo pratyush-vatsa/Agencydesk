@@ -236,6 +236,7 @@ class Project(Base):
     # internal/client-visible split, so there's nothing to gate here.
     start_date = Column(Date, nullable=True)
     due_date = Column(Date, nullable=True)
+    last_deadline_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -276,6 +277,7 @@ class Task(Base):
     due_date = Column(Date, nullable=True)
     visibility = Column(Enum(Visibility), nullable=False, default=Visibility.internal)
     due_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
+    last_deadline_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (

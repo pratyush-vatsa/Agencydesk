@@ -1,8 +1,8 @@
-"""project start/due dates, task start dates, template dependencies, 10 starter templates
+"""deadline reminder tracking, recurring task and standup requirements
 
-Revision ID: beaac42c61bc
+Revision ID: af889416c71d
 Revises: 
-Create Date: 2026-07-24 12:57:55.260858
+Create Date: 2026-07-24 15:01:56.796929
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'beaac42c61bc'
+revision: str = 'af889416c71d'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -271,6 +271,7 @@ def upgrade() -> None:
     sa.Column('description', sa.Text(), nullable=True),
     sa.Column('start_date', sa.Date(), nullable=True),
     sa.Column('due_date', sa.Date(), nullable=True),
+    sa.Column('last_deadline_reminder_sent_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
     sa.ForeignKeyConstraint(['client_id', 'agency_id'], ['clients.id', 'clients.agency_id'], ),
@@ -360,6 +361,7 @@ def upgrade() -> None:
     sa.Column('due_date', sa.Date(), nullable=True),
     sa.Column('visibility', sa.Enum('internal', 'client_visible', name='visibility'), nullable=False),
     sa.Column('due_reminder_sent_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('last_deadline_reminder_sent_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['assignee_user_id'], ['users.id'], ),
     sa.ForeignKeyConstraint(['parent_task_id', 'agency_id'], ['tasks.id', 'tasks.agency_id'], ),

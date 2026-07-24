@@ -22,6 +22,11 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
   const [sDayOfWeek, setSDayOfWeek] = useState("0");
   const [sLink, setSLink] = useState("");
 
+  function memberName(userId) {
+    const m = members.find((m) => m.user_id === userId);
+    return m ? m.name : "Someone";
+  }
+
   async function load() {
     try {
       const all = await api.listRecurringTasks(session.access_token);
@@ -33,47 +38,43 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
 
   async function createRecurring(e) {
     e.preventDefault();
+    if (!rAssignee) { setError("Pick who this recurring task should be assigned to."); return; }
+    setError("");
     try {
       await api.createRecurringTask(session.access_token, {
         project_id: projectId, title: rTitle, frequency: rFrequency,
         day_of_week: rFrequency === "weekly" ? Number(rDayOfWeek) : null,
         day_of_month: rFrequency === "monthly" ? Number(rDayOfMonth) : null,
-        assignee_user_id: rAssignee || null,
+        assignee_user_id: rAssignee,
       });
-      setRTitle("");
+      setRTitle(""); setRAssignee("");
       load();
     } catch (err) { setError(err.message); }
   }
 
-  async function toggleRecurring(id, isActive) {
-    await api.toggleRecurringTask(session.access_token, id, isActive);
-    load();
-  }
   async function deleteRecurring(id) {
-    await api.deleteRecurringTask(session.access_token, id);
-    load();
+    try { await api.deleteRecurringTask(session.access_token, id); load(); }
+    catch (err) { setError(err.message); }
   }
 
   async function createStandup(e) {
     e.preventDefault();
+    if (!sLink.trim()) { setError("A meeting link is required to schedule a standup."); return; }
+    setError("");
     try {
       await api.createStandup(session.access_token, projectId, {
         frequency: sFrequency, time_of_day: sTime,
         day_of_week: sFrequency === "weekly" ? Number(sDayOfWeek) : null,
-        meeting_link: sLink || null,
+        meeting_link: sLink,
       });
       setSLink("");
       load();
     } catch (err) { setError(err.message); }
   }
 
-  async function toggleStandup(id, isActive) {
-    await api.toggleStandup(session.access_token, id, isActive);
-    load();
-  }
   async function deleteStandup(id) {
-    await api.deleteStandup(session.access_token, id);
-    load();
+    try { await api.deleteStandup(session.access_token, id); load(); }
+    catch (err) { setError(err.message); }
   }
 
   return (
@@ -92,14 +93,11 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
               <div>{r.title}</div>
               <div className="muted" style={{ fontSize: 11.5 }}>
                 {r.frequency === "weekly" ? `Weekly on ${DAYS[r.day_of_week]}` : `Monthly on day ${r.day_of_month}`}
+                {" · assigned to "}{memberName(r.assignee_user_id)}
                 {" · next "}{new Date(r.next_run_at).toLocaleDateString()}
               </div>
             </div>
-            <div style={{ display: "flex", gap: 6 }}>
-              <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 11.5 }}
-                      onClick={() => toggleRecurring(r.id, !r.is_active)}>{r.is_active ? "Pause" : "Resume"}</button>
-              <button className="btn secondary" style={{ padding: "4px 8px" }} onClick={() => deleteRecurring(r.id)}><Trash2 size={12} /></button>
-            </div>
+            <button className="btn secondary" style={{ padding: "4px 8px" }} onClick={() => deleteRecurring(r.id)}><Trash2 size={12} /></button>
           </div>
         ))}
         {recurring?.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>None yet.</p>}
@@ -119,8 +117,8 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
             )}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <select value={rAssignee} onChange={(e) => setRAssignee(e.target.value)} style={{ flex: 1 }}>
-              <option value="">Unassigned</option>
+            <select required value={rAssignee} onChange={(e) => setRAssignee(e.target.value)} style={{ flex: 1 }}>
+              <option value="">Assign to... (required)</option>
               {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
             </select>
             <button className="btn secondary"><Plus size={13} /> Add</button>
@@ -133,14 +131,10 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
             <div>
               <div>{s.frequency === "daily" ? "Daily" : `Weekly on ${DAYS[s.day_of_week]}`} at {s.time_of_day}</div>
               <div className="muted" style={{ fontSize: 11.5 }}>
-                {s.meeting_link || "No meeting link set"} · next {new Date(s.next_run_at).toLocaleString()}
+                {s.meeting_link} · next {new Date(s.next_run_at).toLocaleString()}
               </div>
             </div>
-            <div style={{ display: "flex", gap: 6 }}>
-              <button className="btn secondary" style={{ padding: "4px 8px", fontSize: 11.5 }}
-                      onClick={() => toggleStandup(s.id, !s.is_active)}>{s.is_active ? "Pause" : "Resume"}</button>
-              <button className="btn secondary" style={{ padding: "4px 8px" }} onClick={() => deleteStandup(s.id)}><Trash2 size={12} /></button>
-            </div>
+            <button className="btn secondary" style={{ padding: "4px 8px" }} onClick={() => deleteStandup(s.id)}><Trash2 size={12} /></button>
           </div>
         ))}
         {standups?.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>None yet - everyone on this project will be notified at the scheduled time.</p>}
@@ -158,7 +152,7 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
             <input type="time" value={sTime} onChange={(e) => setSTime(e.target.value)} />
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <input placeholder="Meeting link (Meet/Zoom) - optional if Calendar is connected" value={sLink}
+            <input required placeholder="Meeting link (Meet/Zoom) - required" value={sLink}
                    onChange={(e) => setSLink(e.target.value)} style={{ flex: 1 }} />
             <button className="btn secondary"><Plus size={13} /> Add</button>
           </div>

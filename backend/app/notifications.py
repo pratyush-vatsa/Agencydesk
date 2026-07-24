@@ -363,6 +363,69 @@ def notify_standup_reminder(db: Session, *, agency_id: str, project, member_user
             title=f"Standup starting soon: \"{project.name}\"", body=body, project_id=project.id, detail=detail)
 
 
+def notify_recurring_task_created(db: Session, *, agency_id: str, assignee_user_id: str, title: str,
+                                   frequency: str, actor_user_id: str):
+    actor = _name(db, actor_user_id)
+    cadence = "weekly" if frequency == "weekly" else "monthly"
+    _create(db, agency_id=agency_id, user_id=assignee_user_id, type="recurring_task_created",
+            title=f"{actor} set up a {cadence} recurring task for you: \"{title}\"",
+            detail={"actor": actor, "title": title, "frequency": frequency})
+
+
+def notify_recurring_task_deleted(db: Session, *, agency_id: str, assignee_user_id: str, title: str,
+                                   actor_user_id: str):
+    if not assignee_user_id:
+        return
+    actor = _name(db, actor_user_id)
+    _create(db, agency_id=agency_id, user_id=assignee_user_id, type="recurring_task_deleted",
+            title=f"{actor} removed the recurring task \"{title}\" that was assigned to you",
+            detail={"actor": actor, "title": title})
+
+
+def notify_standup_created(db: Session, *, agency_id: str, project, member_ids: set, meeting_link: str,
+                            actor_user_id: str):
+    actor = _name(db, actor_user_id)
+    for uid in member_ids:
+        if uid == actor_user_id:
+            continue
+        _create(db, agency_id=agency_id, user_id=uid, type="standup_created",
+                title=f"{actor} scheduled a standup for \"{project.name}\"",
+                body=meeting_link, project_id=project.id, detail={"actor": actor, "project": project.name})
+
+
+def notify_standup_deleted(db: Session, *, agency_id: str, project, member_ids: set, actor_user_id: str):
+    actor = _name(db, actor_user_id)
+    for uid in member_ids:
+        if uid == actor_user_id:
+            continue
+        _create(db, agency_id=agency_id, user_id=uid, type="standup_deleted",
+                title=f"{actor} cancelled the standup for \"{project.name}\"",
+                project_id=project.id, detail={"actor": actor, "project": project.name})
+
+
+def notify_task_deadline_approaching(db: Session, *, agency_id: str, task, project, days_left: int):
+    """Daily reminder for the last 3 days leading up to a task's due date -
+    separate from the existing one-time 'due tomorrow' reminder, which
+    only ever fires once."""
+    if task.assignee_user_id:
+        _create(db, agency_id=agency_id, user_id=task.assignee_user_id, type="task_deadline_approaching",
+                title=f"\"{task.title}\" is due in {days_left} day{'s' if days_left != 1 else ''}",
+                project_id=project.id, task_id=task.id, detail={"task": task.title, "days_left": days_left})
+
+
+def notify_project_deadline_approaching(db: Session, *, agency_id: str, project, days_left: int):
+    """Same idea as the task version, but for a project's own due date -
+    reaches every assigned staff member, once a day for the last 3 days."""
+    member_ids = {
+        r[0] for r in db.query(models.ProjectAssignment.user_id)
+        .filter(models.ProjectAssignment.project_id == project.id).all()
+    }
+    for uid in member_ids:
+        _create(db, agency_id=agency_id, user_id=uid, type="project_deadline_approaching",
+                title=f"\"{project.name}\" is due in {days_left} day{'s' if days_left != 1 else ''}",
+                project_id=project.id, detail={"project": project.name, "days_left": days_left})
+
+
 # ---- client / team messaging ----
 
 def notify_client_message(db: Session, *, agency_id: str, client_id: str, sender_is_client: bool,

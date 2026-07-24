@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..database import get_db
-from ..deps import require_agency_staff, SessionContext
+from ..deps import require_agency_admin, SessionContext
+from ..notifications import notify_standup_created, notify_standup_deleted
 
 router = APIRouter(tags=["standups"])
 
@@ -15,7 +16,7 @@ class StandupCreate(BaseModel):
     frequency: str
     time_of_day: str
     day_of_week: int | None = None
-    meeting_link: str | None = None
+    meeting_link: str
 
 
 def _first_run_at(frequency: str, time_of_day: str, day_of_week: int | None) -> datetime:
@@ -34,8 +35,17 @@ def _first_run_at(frequency: str, time_of_day: str, day_of_week: int | None) -> 
     return candidate + timedelta(days=days_ahead)
 
 
+def _project_member_ids(db: Session, project_id: str, organizer_user_id: str) -> set:
+    member_ids = {
+        r[0] for r in db.query(models.ProjectAssignment.user_id)
+        .filter(models.ProjectAssignment.project_id == project_id).all()
+    }
+    member_ids.add(organizer_user_id)
+    return member_ids
+
+
 @router.get("/projects/{project_id}/standups")
-def list_standups(project_id: str, session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+def list_standups(project_id: str, session: SessionContext = Depends(require_agency_admin), db: Session = Depends(get_db)):
     rows = (
         db.query(models.ProjectStandup)
         .filter(models.ProjectStandup.project_id == project_id, models.ProjectStandup.agency_id == session.agency_id)
@@ -43,18 +53,21 @@ def list_standups(project_id: str, session: SessionContext = Depends(require_age
     )
     return [
         {"id": s.id, "frequency": s.frequency, "time_of_day": s.time_of_day, "day_of_week": s.day_of_week,
-         "meeting_link": s.meeting_link, "is_active": s.is_active, "next_run_at": s.next_run_at.isoformat()}
+         "meeting_link": s.meeting_link, "next_run_at": s.next_run_at.isoformat()}
         for s in rows
     ]
 
 
 @router.post("/projects/{project_id}/standups")
-def create_standup(project_id: str, body: StandupCreate, session: SessionContext = Depends(require_agency_staff),
+def create_standup(project_id: str, body: StandupCreate, session: SessionContext = Depends(require_agency_admin),
                     db: Session = Depends(get_db)):
     if body.frequency not in ("daily", "weekly"):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "frequency must be daily or weekly")
     if body.frequency == "weekly" and body.day_of_week is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "day_of_week required for weekly standups")
+    if not body.meeting_link or not body.meeting_link.strip():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "meeting_link is required")
+
     project = db.query(models.Project).filter(models.Project.id == project_id,
                                                 models.Project.agency_id == session.agency_id).first()
     if not project:
@@ -69,26 +82,16 @@ def create_standup(project_id: str, body: StandupCreate, session: SessionContext
     db.add(standup)
     db.commit()
     db.refresh(standup)
+
+    member_ids = _project_member_ids(db, project_id, session.user_id)
+    notify_standup_created(db, agency_id=session.agency_id, project=project, member_ids=member_ids,
+                            meeting_link=body.meeting_link, actor_user_id=session.user_id)
+    db.commit()
     return {"id": standup.id, "next_run_at": standup.next_run_at.isoformat()}
 
 
-@router.patch("/standups/{standup_id}")
-def toggle_standup(standup_id: str, is_active: bool, session: SessionContext = Depends(require_agency_staff),
-                    db: Session = Depends(get_db)):
-    standup = (
-        db.query(models.ProjectStandup)
-        .filter(models.ProjectStandup.id == standup_id, models.ProjectStandup.agency_id == session.agency_id)
-        .first()
-    )
-    if not standup:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Standup not found")
-    standup.is_active = is_active
-    db.commit()
-    return {"status": "updated", "is_active": standup.is_active}
-
-
 @router.delete("/standups/{standup_id}")
-def delete_standup(standup_id: str, session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+def delete_standup(standup_id: str, session: SessionContext = Depends(require_agency_admin), db: Session = Depends(get_db)):
     standup = (
         db.query(models.ProjectStandup)
         .filter(models.ProjectStandup.id == standup_id, models.ProjectStandup.agency_id == session.agency_id)
@@ -96,6 +99,15 @@ def delete_standup(standup_id: str, session: SessionContext = Depends(require_ag
     )
     if not standup:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Standup not found")
+
+    project_id, organizer_user_id = standup.project_id, standup.organizer_user_id
+    project = db.query(models.Project).get(project_id)
+    member_ids = _project_member_ids(db, project_id, organizer_user_id)
+
     db.delete(standup)
+    db.commit()
+
+    notify_standup_deleted(db, agency_id=session.agency_id, project=project, member_ids=member_ids,
+                            actor_user_id=session.user_id)
     db.commit()
     return {"status": "deleted"}

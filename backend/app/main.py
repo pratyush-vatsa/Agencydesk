@@ -12,7 +12,10 @@ from .routers import (
 )
 from .database import SessionLocal
 from . import models
-from .notifications import notify_task_due_tomorrow, notify_standup_reminder
+from .notifications import (
+    notify_task_due_tomorrow, notify_standup_reminder, notify_task_created,
+    notify_task_deadline_approaching, notify_project_deadline_approaching,
+)
 from .calendar_service import is_calendar_configured, create_calendar_event
 
 app = FastAPI(title="AgencyDesk API")
@@ -117,11 +120,17 @@ def _run_recurring_tasks():
             .all()
         )
         for template in due:
-            db.add(models.Task(
+            new_task = models.Task(
                 agency_id=template.agency_id, project_id=template.project_id, title=template.title,
                 description=template.description, priority=template.priority, visibility=template.visibility,
                 assignee_user_id=template.assignee_user_id,
-            ))
+            )
+            db.add(new_task)
+            db.flush()
+            if template.assignee_user_id:
+                project = db.query(models.Project).get(template.project_id)
+                notify_task_created(db, agency_id=template.agency_id, task=new_task, project=project,
+                                     actor_user_id=template.created_by_user_id)
             _advance_recurring(template)
         db.commit()
     finally:
@@ -205,11 +214,76 @@ async def _standups_loop():
         await asyncio.sleep(60)  # standups are time-of-day specific, check every minute
 
 
+def _run_deadline_reminders():
+    """
+    'Whoever is assigned is notified once a day for the last 3 days leading
+    up to the deadline' - for both tasks and projects. Separate from the
+    existing one-time 'due tomorrow' reminder (which only ever fires once,
+    the day before): this fires once a day, every day, for 3 days,
+    guarded by last_deadline_reminder_sent_at so a task/project already
+    reminded today doesn't get reminded again if the loop runs more than
+    once in the same day.
+    """
+    db = SessionLocal()
+    try:
+        today = date.today()
+        now = datetime.now(timezone.utc)
+
+        tasks_due_soon = (
+            db.query(models.Task)
+            .filter(models.Task.due_date.isnot(None), models.Task.status != models.TaskStatus.done)
+            .all()
+        )
+        for task in tasks_due_soon:
+            days_left = (task.due_date - today).days
+            if days_left not in (1, 2, 3):
+                continue
+            already_sent_today = (
+                task.last_deadline_reminder_sent_at
+                and task.last_deadline_reminder_sent_at.date() == today
+            )
+            if already_sent_today:
+                continue
+            project = db.query(models.Project).get(task.project_id)
+            notify_task_deadline_approaching(db, agency_id=task.agency_id, task=task, project=project,
+                                              days_left=days_left)
+            task.last_deadline_reminder_sent_at = now
+
+        projects_due_soon = db.query(models.Project).filter(models.Project.due_date.isnot(None)).all()
+        for project in projects_due_soon:
+            days_left = (project.due_date - today).days
+            if days_left not in (1, 2, 3):
+                continue
+            already_sent_today = (
+                project.last_deadline_reminder_sent_at
+                and project.last_deadline_reminder_sent_at.date() == today
+            )
+            if already_sent_today:
+                continue
+            notify_project_deadline_approaching(db, agency_id=project.agency_id, project=project,
+                                                 days_left=days_left)
+            project.last_deadline_reminder_sent_at = now
+
+        db.commit()
+    finally:
+        db.close()
+
+
+async def _deadline_reminders_loop():
+    while True:
+        try:
+            _run_deadline_reminders()
+        except Exception:
+            pass
+        await asyncio.sleep(3600)  # hourly is plenty - the daily-guard means only the first run each day matters
+
+
 @app.on_event("startup")
 async def start_reminder_loop():
     asyncio.create_task(_reminder_loop())
     asyncio.create_task(_recurring_tasks_loop())
     asyncio.create_task(_standups_loop())
+    asyncio.create_task(_deadline_reminders_loop())
 
 
 @app.get("/health")

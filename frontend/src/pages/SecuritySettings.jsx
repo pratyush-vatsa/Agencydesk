@@ -11,10 +11,11 @@ export default function SecuritySettings() {
   const navigate = useNavigate();
   const [setupData, setSetupData] = useState(null);
   const [code, setCode] = useState("");
-  const [enabled, setEnabled] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [justChanged, setJustChanged] = useState(null); // local override right after enable/disable, before the session next refreshes
+  const is2FAEnabled = justChanged !== null ? justChanged : session.totp_enabled;
   const [calendarStatus, setCalendarStatus] = useState(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -94,7 +95,7 @@ export default function SecuritySettings() {
     setError("");
     try {
       await api.enable2FA(session.access_token, code);
-      setEnabled(true);
+      setJustChanged(true);
       setSetupData(null);
       setCode("");
       setNotice("Two-factor authentication is now enabled. You'll be asked for a code next time you sign in.");
@@ -108,7 +109,7 @@ export default function SecuritySettings() {
     setError("");
     try {
       await api.disable2FA(session.access_token, code);
-      setEnabled(false);
+      setJustChanged(false);
       setCode("");
       setNotice("Two-factor authentication has been turned off.");
     } catch (err) { setError(err.message); }
@@ -128,7 +129,7 @@ export default function SecuritySettings() {
       {notice && <div className="card" style={{ marginBottom: 20, borderColor: "var(--accent)" }}>{notice}</div>}
 
       <div className="card" style={{ maxWidth: 480 }}>
-        {!setupData && enabled !== true && (
+        {!setupData && !is2FAEnabled && (
           <>
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
               <ShieldCheck size={20} color="var(--teal)" />
@@ -167,7 +168,7 @@ export default function SecuritySettings() {
           </form>
         )}
 
-        {enabled === true && (
+        {is2FAEnabled && (
           <form onSubmit={disable}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
               <ShieldOff size={20} color="var(--danger)" />

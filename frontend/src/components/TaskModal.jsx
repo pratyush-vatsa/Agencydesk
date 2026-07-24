@@ -180,6 +180,14 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
     } catch (err) { setError(err.message); }
   }
 
+  async function deleteThisTask() {
+    if (!window.confirm(`Delete "${task.title}"? This can't be undone.`)) return;
+    try {
+      await api.deleteTask(session.access_token, taskId);
+      onClose();
+    } catch (err) { setError(err.message); }
+  }
+
   async function deleteSubtask(subtaskId) {
     try {
       await api.deleteTask(session.access_token, subtaskId);
@@ -221,7 +229,12 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
           <>
             <div className="top-row" style={{ marginBottom: 8 }}>
               <h2>{task.title}</h2>
-              <button className="btn secondary" onClick={onClose}><X size={14} /> Close</button>
+              <div style={{ display: "flex", gap: 8 }}>
+                {isAdmin && (
+                  <button className="btn danger" onClick={deleteThisTask}><Trash2 size={13} /> Delete task</button>
+                )}
+                <button className="btn secondary" onClick={onClose}><X size={14} /> Close</button>
+              </div>
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <span className={`vis-tag ${task.visibility}`}>{task.visibility === "client_visible" ? "Client-visible" : "Internal"}</span>
