@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Plus, Users, UserMinus, MessageSquare, Repeat } from "lucide-react";
+import { Plus, Users, UserMinus, MessageSquare, Repeat, GitBranch } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
 import TaskModal from "../components/TaskModal";
 import ClientLogPanel from "../components/ClientLogPanel";
 import ProjectAutomationsPanel from "../components/ProjectAutomationsPanel";
+import DependencyFlowchart from "../components/DependencyFlowchart";
 
 const STATUSES = ["todo", "in_progress", "in_review", "done"];
 const STATUS_LABELS = { todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done" };
@@ -28,6 +29,7 @@ export default function ProjectBoard() {
   const [activeTaskId, setActiveTaskId] = useState(null);
   const [showMessageClient, setShowMessageClient] = useState(false);
   const [showAutomations, setShowAutomations] = useState(false);
+  const [showFlowchart, setShowFlowchart] = useState(false);
   const [editingDates, setEditingDates] = useState(false);
   const [dateForm, setDateForm] = useState({ start_date: "", due_date: "" });
 
@@ -159,6 +161,7 @@ export default function ProjectBoard() {
         <div style={{ display: "flex", gap: 10 }}>
           {isStaff && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}><Users size={15} /> Team</button>}
           {isStaff && <button className="btn secondary" onClick={() => setShowMessageClient(true)}><MessageSquare size={15} /> Message client</button>}
+          {isStaff && <button className="btn secondary" onClick={() => setShowFlowchart(true)}><GitBranch size={15} /> Flowchart</button>}
           {isAdmin && <button className="btn secondary" onClick={() => setShowAutomations(true)}><Repeat size={15} /> Automations</button>}
           {isStaff && <button className="btn" onClick={() => setShowNewTask(true)}><Plus size={15} /> New task</button>}
         </div>
@@ -316,6 +319,9 @@ export default function ProjectBoard() {
       )}
       {showAutomations && (
         <ProjectAutomationsPanel projectId={projectId} members={allMembers} onClose={() => setShowAutomations(false)} />
+      )}
+      {showFlowchart && (
+        <DependencyFlowchart projectId={projectId} onClose={() => setShowFlowchart(false)} />
       )}
     </Shell>
   );

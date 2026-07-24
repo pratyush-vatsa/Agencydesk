@@ -175,6 +175,36 @@ def list_subtasks(task_id: str, session: SessionContext = Depends(get_session), 
 
 # ---- dependencies ----
 
+@router.get("/projects/{project_id}/dependency-graph")
+def get_dependency_graph(project_id: str, session: SessionContext = Depends(require_agency_staff),
+                          db: Session = Depends(get_db)):
+    """
+    Every task in the project plus every dependency edge between them, in
+    one call - what the flowchart view renders. Staff-only (agency_admin
+    or agency_member), same as the rest of the planning-level views.
+    """
+    project = _get_project_or_404(db, session, project_id)
+    if session.role == "agency_member" and project.id not in assignable_project_ids(db, session):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not assigned to this project")
+    tasks = db.query(models.Task).filter(models.Task.project_id == project.id,
+                                          models.Task.agency_id == session.agency_id).all()
+    task_ids = [t.id for t in tasks]
+    edges = (
+        db.query(models.TaskDependency)
+        .filter(models.TaskDependency.task_id.in_(task_ids), models.TaskDependency.agency_id == session.agency_id)
+        .all()
+    ) if task_ids else []
+
+    return {
+        "tasks": [
+            {"id": t.id, "title": t.title, "status": t.status.value, "parent_task_id": t.parent_task_id,
+             "due_date": t.due_date.isoformat() if t.due_date else None}
+            for t in tasks
+        ],
+        "edges": [{"task_id": e.task_id, "depends_on_task_id": e.depends_on_task_id} for e in edges],
+    }
+
+
 class DependencyCreate(BaseModel):
     depends_on_task_id: str
 

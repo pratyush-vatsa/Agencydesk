@@ -304,6 +304,39 @@ def test_deadline_reminder_does_not_fire_outside_the_three_day_window():
     assert not any(n["type"] == "task_deadline_approaching" for n in notifs)
 
 
+def test_dependency_graph_returns_all_project_tasks_and_edges():
+    agency = make_agency("Agency")
+    admin = make_user("admin@graphtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    design = make_task(agency, project, title="Design")
+    build = make_task(agency, project, title="Build")
+    unrelated = make_task(agency, project, title="Unrelated")
+    token = login_and_select("admin@graphtest.dev", agency)
+    client.post(f"/tasks/{build}/dependencies", json={"depends_on_task_id": design}, headers=auth_headers(token))
+
+    r = client.get(f"/projects/{project}/dependency-graph", headers=auth_headers(token))
+    assert r.status_code == 200
+    body = r.json()
+    assert {t["title"] for t in body["tasks"]} == {"Design", "Build", "Unrelated"}
+    assert body["edges"] == [{"task_id": build, "depends_on_task_id": design}]
+
+
+def test_dependency_graph_blocked_for_unassigned_member():
+    agency = make_agency("Agency")
+    admin = make_user("admin@graphtest2.dev")
+    member = make_user("member@graphtest2.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+
+    member_token = login_and_select("member@graphtest2.dev", agency)
+    r = client.get(f"/projects/{project}/dependency-graph", headers=auth_headers(member_token))
+    assert r.status_code == 403
+
+
 def test_task_dependency_created_and_listed():
     agency = make_agency("Agency")
     admin = make_user("admin@deptest.dev")

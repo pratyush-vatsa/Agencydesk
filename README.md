@@ -104,7 +104,7 @@ source venv/bin/activate
 DATABASE_URL=postgresql://postgres:postgres@localhost/agencydesk_test pytest tests/ -v
 ```
 
-**93 tests**, organized by feature area:
+**98 tests**, organized by feature area:
 
 - `test_tenant_isolation.py` — cross-tenant reads/writes always 404, never leak via list endpoints
 - `test_client_visibility.py` — internal content is blocked on every path (list, direct fetch, comments, files, dashboard aggregation), and client-authored comments can't be smuggled in as internal
@@ -366,7 +366,11 @@ task/project model.
   and cross-project dependencies), or the Subtasks section to break it into
   smaller pieces - subtasks render visually nested under their parent, with
   a delete button per subtask (a task can't be deleted while it still has
-  subtasks of its own, to avoid silently orphaning them).
+  subtasks of its own, to avoid silently orphaning them). Any staff member
+  can see the whole picture at once via the project board's "Flowchart"
+  button - a real diagram of every task and dependency arrow in the
+  project, laid out left-to-right by how deep each task sits in the
+  dependency chain, color-coded by status.
 - **A dependent task genuinely can't be started until what it depends on
   is due**: trying to move a task out of "To do" is rejected with a clear
   error if any task it depends on hasn't reached its own due date yet. A

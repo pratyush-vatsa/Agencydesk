@@ -1,0 +1,149 @@
+import { useEffect, useMemo, useState } from "react";
+import { X } from "lucide-react";
+import { useAuth } from "../AuthContext";
+import { api } from "../api";
+
+const STATUS_COLORS = {
+  todo: "#94a3b8",
+  in_progress: "#3b82f6",
+  in_review: "#f59e0b",
+  done: "#22c55e",
+};
+
+const BOX_W = 180;
+const BOX_H = 56;
+const COL_GAP = 90;
+const ROW_GAP = 28;
+const PADDING = 40;
+
+function layoutGraph(tasks, edges) {
+  const dependsOn = {};
+  const dependents = {};
+  tasks.forEach((t) => { dependsOn[t.id] = []; dependents[t.id] = []; });
+  edges.forEach((e) => {
+    if (dependsOn[e.task_id]) dependsOn[e.task_id].push(e.depends_on_task_id);
+    if (dependents[e.depends_on_task_id]) dependents[e.depends_on_task_id].push(e.task_id);
+  });
+
+  const level = {};
+  function computeLevel(id, seen) {
+    if (level[id] !== undefined) return level[id];
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const deps = dependsOn[id] || [];
+    const lvl = deps.length === 0 ? 0 : 1 + Math.max(...deps.map((d) => computeLevel(d, seen)));
+    level[id] = lvl;
+    return lvl;
+  }
+  tasks.forEach((t) => computeLevel(t.id, new Set()));
+
+  const columns = {};
+  tasks.forEach((t) => {
+    const lvl = level[t.id];
+    if (!columns[lvl]) columns[lvl] = [];
+    columns[lvl].push(t);
+  });
+
+  const positions = {};
+  Object.entries(columns).forEach(([lvl, colTasks]) => {
+    colTasks.forEach((t, i) => {
+      positions[t.id] = {
+        x: PADDING + Number(lvl) * (BOX_W + COL_GAP),
+        y: PADDING + i * (BOX_H + ROW_GAP),
+      };
+    });
+  });
+
+  const maxCol = Math.max(1, ...Object.values(columns).map((c) => c.length));
+  const width = PADDING * 2 + (Object.keys(columns).length || 1) * (BOX_W + COL_GAP) - COL_GAP;
+  const height = PADDING * 2 + maxCol * (BOX_H + ROW_GAP) - ROW_GAP;
+
+  return { positions, width: Math.max(width, 400), height: Math.max(height, 200) };
+}
+
+export default function DependencyFlowchart({ projectId, onClose }) {
+  const { session } = useAuth();
+  const [graph, setGraph] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.getDependencyGraph(session.access_token, projectId).then(setGraph).catch((err) => setError(err.message));
+  }, [projectId]);
+
+  const layout = useMemo(() => {
+    if (!graph) return null;
+    return layoutGraph(graph.tasks, graph.edges);
+  }, [graph]);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" style={{ width: "min(90vw, 900px)", maxWidth: "none" }} onClick={(e) => e.stopPropagation()}>
+        <div className="top-row" style={{ marginBottom: 8 }}>
+          <h2>Dependency flowchart</h2>
+          <button className="btn secondary" onClick={onClose}><X size={14} /> Close</button>
+        </div>
+        {error && <div className="error-banner">{error}</div>}
+
+        {!graph && !error && <p className="muted"><span className="spinner"></span>Loading...</p>}
+
+        {graph && graph.tasks.length === 0 && <p className="muted">No tasks in this project yet.</p>}
+
+        {graph && layout && graph.tasks.length > 0 && (
+          <div style={{ overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, background: "#fafafa" }}>
+            <svg width={layout.width} height={layout.height}>
+              <defs>
+                <marker id="arrowhead" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill="#94a3b8" />
+                </marker>
+              </defs>
+
+              {graph.edges.map((e, i) => {
+                const from = layout.positions[e.depends_on_task_id];
+                const to = layout.positions[e.task_id];
+                if (!from || !to) return null;
+                const x1 = from.x + BOX_W, y1 = from.y + BOX_H / 2;
+                const x2 = to.x, y2 = to.y + BOX_H / 2;
+                const midX = (x1 + x2) / 2;
+                return (
+                  <path key={i}
+                        d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
+                        fill="none" stroke="#94a3b8" strokeWidth="1.5" markerEnd="url(#arrowhead)" />
+                );
+              })}
+
+              {graph.tasks.map((t) => {
+                const pos = layout.positions[t.id];
+                if (!pos) return null;
+                return (
+                  <g key={t.id} transform={`translate(${pos.x}, ${pos.y})`}>
+                    <rect width={BOX_W} height={BOX_H} rx="8" fill="#fff"
+                          stroke={STATUS_COLORS[t.status] || "#94a3b8"} strokeWidth="2" />
+                    <rect width="6" height={BOX_H} rx="3" fill={STATUS_COLORS[t.status] || "#94a3b8"} />
+                    <text x="16" y="22" fontSize="12.5" fontWeight="600" fill="#1e293b">
+                      {t.title.length > 22 ? t.title.slice(0, 21) + "…" : t.title}
+                    </text>
+                    <text x="16" y="40" fontSize="10.5" fill="#64748b">
+                      {t.status.replace("_", " ")}{t.due_date ? ` · due ${t.due_date}` : ""}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        )}
+
+        <div style={{ display: "flex", gap: 14, marginTop: 14, flexWrap: "wrap" }}>
+          {Object.entries(STATUS_COLORS).map(([status, color]) => (
+            <span key={status} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+              <span style={{ width: 10, height: 10, borderRadius: 3, background: color, display: "inline-block" }} />
+              {status.replace("_", " ")}
+            </span>
+          ))}
+        </div>
+        <p className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>
+          Arrows point from a task to whatever depends on it - left to right is the order things unblock.
+        </p>
+      </div>
+    </div>
+  );
+}
