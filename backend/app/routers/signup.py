@@ -21,6 +21,11 @@ class SignupRequest(BaseModel):
     email: EmailStr
     password: str
     accepted_tos: bool
+    industry: str | None = None
+    company_size: str | None = None
+    website: str | None = None
+    phone: str | None = None
+    job_title: str | None = None
 
 
 @router.post("/signup")
@@ -42,7 +47,19 @@ def signup(body: SignupRequest, db: Session = Depends(get_db)):
             "or ask an existing admin to invite you to their agency.",
         )
 
-    agency = models.Agency(name=body.agency_name, plan="free", seat_limit=3)
+    # The founding admin's own email domain becomes the agency's staff
+    # domain - invites to new staff (not clients, who are external by
+    # definition) will be required to match it. No verification that this
+    # is a "real" corporate domain vs a personal email provider - if
+    # someone signs up with a personal address, that becomes the domain
+    # their team is expected to share, which is an honest reflection of
+    # what they gave us, not a business-registry check this app doesn't do.
+    email_domain = body.email.split("@")[-1].lower()
+
+    agency = models.Agency(
+        name=body.agency_name, plan="free", seat_limit=3, email_domain=email_domain,
+        industry=body.industry, company_size=body.company_size, website=body.website, phone=body.phone,
+    )
     db.add(agency)
     db.flush()
 
@@ -53,7 +70,8 @@ def signup(body: SignupRequest, db: Session = Depends(get_db)):
     db.add(user)
     db.flush()
 
-    db.add(models.AgencyMembership(user_id=user.id, agency_id=agency.id, role=models.AgencyRole.agency_admin))
+    db.add(models.AgencyMembership(user_id=user.id, agency_id=agency.id, role=models.AgencyRole.agency_admin,
+                                    job_title=body.job_title))
 
     # A brand-new agency gets a few ready-to-use project templates instead
     # of an empty Templates page - "Website Redesign," "Logo Design," and

@@ -1,3 +1,6 @@
+from datetime import datetime, timezone
+import secrets
+
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from pydantic import BaseModel
 from sqlalchemy import func
@@ -12,6 +15,26 @@ from ..billing_service import (
 )
 
 router = APIRouter(prefix="/billing", tags=["billing"])
+
+PLAN_DISPLAY_PRICES_CENTS = {"free": 0, "pro": 4900, "enterprise": 19900}
+
+
+def _create_receipt(db: Session, *, agency_id: str, description: str, plan: str, amount_cents: int,
+                     source: str, created_by_user_id: str | None = None) -> models.BillingReceipt:
+    """
+    Every event that changes what an agency pays gets a permanent,
+    printable record - self-serve checkout, a platform-admin manual
+    override, or a Stripe webhook confirming an actual charge. The
+    receipt number is short and unique, not just the row's UUID, so it
+    reads like a real invoice number on a printed page.
+    """
+    receipt_number = f"RCPT-{datetime.now(timezone.utc).strftime('%Y%m')}-{secrets.token_hex(4).upper()}"
+    receipt = models.BillingReceipt(
+        agency_id=agency_id, receipt_number=receipt_number, description=description, plan=plan,
+        amount_cents=amount_cents, source=source, created_by_user_id=created_by_user_id,
+    )
+    db.add(receipt)
+    return receipt
 
 
 class CheckoutRequest(BaseModel):
@@ -83,6 +106,9 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             agency.stripe_customer_id = data.get("customer")
             agency.stripe_subscription_id = data.get("subscription")
             agency.subscription_status = "active"
+            _create_receipt(db, agency_id=agency.id, description=f"Upgrade to {plan.title()}", plan=plan,
+                             amount_cents=data.get("amount_total") or PLAN_DISPLAY_PRICES_CENTS.get(plan, 0),
+                             source="webhook")
             db.commit()
 
     elif event_type in ("customer.subscription.updated", "customer.subscription.deleted"):
@@ -98,3 +124,41 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             db.commit()
 
     return {"received": True}
+
+
+@router.get("/receipts")
+def list_receipts(session: SessionContext = Depends(require_agency_admin), db: Session = Depends(get_db)):
+    rows = (
+        db.query(models.BillingReceipt)
+        .filter(models.BillingReceipt.agency_id == session.agency_id)
+        .order_by(models.BillingReceipt.created_at.desc())
+        .all()
+    )
+    return [
+        {"id": r.id, "receipt_number": r.receipt_number, "description": r.description, "plan": r.plan,
+         "amount_cents": r.amount_cents, "currency": r.currency, "source": r.source,
+         "created_at": r.created_at.isoformat()}
+        for r in rows
+    ]
+
+
+@router.get("/receipts/{receipt_id}")
+def get_receipt(receipt_id: str, session: SessionContext = Depends(require_agency_admin), db: Session = Depends(get_db)):
+    """Full detail for one receipt, including the agency's own name/details
+    - everything a printable receipt page needs in a single call."""
+    receipt = (
+        db.query(models.BillingReceipt)
+        .filter(models.BillingReceipt.id == receipt_id, models.BillingReceipt.agency_id == session.agency_id)
+        .first()
+    )
+    if not receipt:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Receipt not found")
+    agency = db.query(models.Agency).get(session.agency_id)
+    created_by = db.query(models.User).get(receipt.created_by_user_id) if receipt.created_by_user_id else None
+    return {
+        "id": receipt.id, "receipt_number": receipt.receipt_number, "description": receipt.description,
+        "plan": receipt.plan, "amount_cents": receipt.amount_cents, "currency": receipt.currency,
+        "source": receipt.source, "created_at": receipt.created_at.isoformat(),
+        "created_by_name": created_by.name if created_by else None,
+        "agency_name": agency.name, "agency_industry": agency.industry, "agency_website": agency.website,
+    }

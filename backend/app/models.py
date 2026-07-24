@@ -125,6 +125,32 @@ class Agency(Base):
     suspended = Column(Boolean, nullable=False, default=False)
     suspended_reason = Column(String, nullable=True)
 
+    # Extra details collected at signup - shown back in the admin's own
+    # account/settings, not just used once and discarded.
+    industry = Column(String, nullable=True)
+    company_size = Column(String, nullable=True)
+    website = Column(String, nullable=True)
+    phone = Column(String, nullable=True)
+
+    # White-labeling: shown instead of "AgencyDesk" in this agency's own
+    # UI chrome and in anything the client portal sees. logo_url points at
+    # an uploaded file the same way any other file attachment does.
+    # Deliberately does NOT include actual subdomain/custom-domain routing
+    # (clientname.pixelco.agencydesk.com or a fully custom domain) - that's
+    # real infrastructure (DNS, a reverse proxy, TLS certs per domain) that
+    # a single-process app can't provide on its own; brand_name/logo_url
+    # give the visual white-label effect without pretending to solve
+    # hosting infrastructure this project was never scoped to touch.
+    brand_name = Column(String, nullable=True)
+    logo_url = Column(String, nullable=True)
+
+    # Domain matching for staff invites: derived from the founding admin's
+    # own email at signup (admin@axxela.in -> "axxela.in"). Invites to new
+    # STAFF (not clients - clients are external by definition) are
+    # required to match this domain, so an agency's roster stays people
+    # who are actually part of that organization.
+    email_domain = Column(String, nullable=True)
+
     # A unique (id, id-again) style column pair isn't needed here since Agency
     # IS the tenant. Children reference (agency_id) which references this PK.
 
@@ -177,6 +203,15 @@ class AgencyMembership(Base):
     role = Column(Enum(AgencyRole), nullable=False)
     status = Column(Enum(MembershipStatus), nullable=False, default=MembershipStatus.active)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # Corporate/employee record fields - collected at invite-acceptance
+    # time, editable by the person themselves and visible to any admin in
+    # the same agency. All optional since they don't exist for the
+    # founding admin created at signup (nobody "invited" them).
+    employee_id = Column(String, nullable=True)
+    department = Column(String, nullable=True)
+    job_title = Column(String, nullable=True)
+    phone = Column(String, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("user_id", "agency_id", name="uq_agency_membership_user_agency"),
@@ -570,7 +605,120 @@ class TeamMessage(Base):
     id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
     agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
     author_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
-    body = Column(Text, nullable=False)
+    body = Column(Text, nullable=True)  # nullable: a message can be attachment/poll-only
+    attachment_url = Column(String, nullable=True)
+    attachment_filename = Column(String, nullable=True)
+    attachment_content_type = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class TeamMessageReaction(Base):
+    """One emoji reaction from one person on one group-chat message -
+    unique per (message, user, emoji) so double-clicking the same emoji
+    toggles it rather than stacking duplicates."""
+    __tablename__ = "team_message_reactions"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    message_id = Column(UUID(as_uuid=False), ForeignKey("team_messages.id"), nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    emoji = Column(String, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("message_id", "user_id", "emoji", name="uq_team_reaction_message_user_emoji"),
+    )
+
+
+class TeamMessagePoll(Base):
+    """A poll attached to a group-chat message - options and votes are
+    separate tables so 'how many options' and 'who voted for what' aren't
+    artificially limited by a fixed-column design."""
+    __tablename__ = "team_message_polls"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    message_id = Column(UUID(as_uuid=False), ForeignKey("team_messages.id"), nullable=False, unique=True)
+    question = Column(String, nullable=False)
+
+
+class TeamMessagePollOption(Base):
+    __tablename__ = "team_message_poll_options"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    poll_id = Column(UUID(as_uuid=False), ForeignKey("team_message_polls.id"), nullable=False)
+    text = Column(String, nullable=False)
+    sort_order = Column(Integer, nullable=False, default=0)
+
+
+class TeamMessagePollVote(Base):
+    """One vote per (poll, user) - voting again changes your vote rather
+    than adding a second one, same UX as every real poll tool."""
+    __tablename__ = "team_message_poll_votes"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    poll_id = Column(UUID(as_uuid=False), ForeignKey("team_message_polls.id"), nullable=False)
+    option_id = Column(UUID(as_uuid=False), ForeignKey("team_message_poll_options.id"), nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("poll_id", "user_id", name="uq_team_poll_vote_poll_user"),
+    )
+
+
+class DirectMessage(Base):
+    """
+    Private one-on-one chat between two agency staff members - optionally
+    scoped to a specific task or project ('only related to them'), or left
+    general if neither is set. Two people can have both a general thread
+    AND separate per-task/per-project threads at the same time; which
+    thread a message belongs to is exactly (sender, recipient, task_id,
+    project_id) - the same 'strict scoping, never bleeds together'
+    principle the client-facing conversation threads already use.
+    """
+    __tablename__ = "direct_messages"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
+    sender_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    recipient_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    task_id = Column(UUID(as_uuid=False), nullable=True)
+    project_id = Column(UUID(as_uuid=False), nullable=True)
+    body = Column(Text, nullable=True)
+    attachment_url = Column(String, nullable=True)
+    attachment_filename = Column(String, nullable=True)
+    attachment_content_type = Column(String, nullable=True)
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class DirectMessageReaction(Base):
+    __tablename__ = "direct_message_reactions"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), nullable=False)
+    message_id = Column(UUID(as_uuid=False), ForeignKey("direct_messages.id"), nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    emoji = Column(String, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("message_id", "user_id", "emoji", name="uq_dm_reaction_message_user_emoji"),
+    )
+
+
+class BillingReceipt(Base):
+    """
+    A record of every billing event that changes what an agency is paying -
+    plan changes (self-serve checkout or a platform-admin manual override)
+    and Stripe webhook-confirmed payments alike - so there's always a real,
+    printable paper trail for "why does my invoice/plan look like this,"
+    not just whatever Stripe's own dashboard shows this month.
+    """
+    __tablename__ = "billing_receipts"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
+    agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
+    receipt_number = Column(String, nullable=False, unique=True)
+    description = Column(String, nullable=False)
+    plan = Column(String, nullable=False)
+    amount_cents = Column(Integer, nullable=False, default=0)
+    currency = Column(String, nullable=False, default="usd")
+    source = Column(String, nullable=False)  # checkout | manual_override | webhook
+    created_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 

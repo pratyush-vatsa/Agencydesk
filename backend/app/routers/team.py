@@ -30,9 +30,33 @@ def list_agency_members(session: SessionContext = Depends(require_agency_staff),
             "email": u.email,
             "role": m.role.value,
             "status": m.status.value,
+            "employee_id": m.employee_id,
+            "department": m.department,
+            "job_title": m.job_title,
+            "phone": m.phone,
         }
         for m, u in rows
     ]
+
+
+@router.get("/team/me")
+def my_membership_profile(session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+    """A person's own record in the current agency, including the employee-
+    record details they gave when accepting their invite - shown back to
+    them in their own account, same data an admin sees for everyone."""
+    membership = (
+        db.query(models.AgencyMembership)
+        .filter(models.AgencyMembership.user_id == session.user_id,
+                models.AgencyMembership.agency_id == session.agency_id)
+        .first()
+    )
+    if not membership:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No membership found")
+    return {
+        "employee_id": membership.employee_id, "department": membership.department,
+        "job_title": membership.job_title, "phone": membership.phone,
+        "role": membership.role.value, "member_since": membership.created_at.isoformat(),
+    }
 
 
 @router.get("/projects/{project_id}/team")

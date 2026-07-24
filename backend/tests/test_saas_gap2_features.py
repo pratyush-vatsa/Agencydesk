@@ -1,0 +1,164 @@
+"""Domain-matched signup/invites, employee records, white-labeling, billing receipts."""
+from .conftest import (
+    client, auth_headers, login_and_select,
+    make_agency, make_user, make_agency_membership, db,
+)
+from app import models
+
+
+def test_signup_derives_email_domain_from_founder_email():
+    r = client.post("/signup", json={
+        "agency_name": "Axxela", "name": "Founder", "email": "founder@axxela.in",
+        "password": "password123", "accepted_tos": True,
+    })
+    agency_id = r.json()["agency_id"]
+    d = db()
+    agency = d.query(models.Agency).get(agency_id)
+    assert agency.email_domain == "axxela.in"
+    d.close()
+
+
+def test_signup_captures_extra_agency_details():
+    r = client.post("/signup", json={
+        "agency_name": "Detailed Agency", "name": "Founder", "email": "founder@detailedagency.dev",
+        "password": "password123", "accepted_tos": True,
+        "industry": "Marketing", "company_size": "11-50", "website": "https://detailedagency.dev",
+        "phone": "555-0100",
+    })
+    agency_id = r.json()["agency_id"]
+    d = db()
+    agency = d.query(models.Agency).get(agency_id)
+    assert agency.industry == "Marketing"
+    assert agency.company_size == "11-50"
+    assert agency.website == "https://detailedagency.dev"
+    d.close()
+
+
+def test_staff_invite_must_match_agency_domain():
+    r = client.post("/signup", json={
+        "agency_name": "Axxela Two", "name": "Founder", "email": "founder@axxelatwo.in",
+        "password": "password123", "accepted_tos": True,
+    })
+    agency_id = r.json()["agency_id"]
+    token = login_and_select("founder@axxelatwo.in", agency_id)
+
+    r = client.post("/invites", json={"email": "rohan@gmail.com", "role": "agency_member"},
+                     headers=auth_headers(token))
+    assert r.status_code == 400
+    assert "domain" in r.json()["detail"].lower()
+
+    r = client.post("/invites", json={"email": "rohan@axxelatwo.in", "role": "agency_member"},
+                     headers=auth_headers(token))
+    assert r.status_code == 200
+
+
+def test_client_invite_is_not_domain_restricted():
+    r = client.post("/signup", json={
+        "agency_name": "Axxela Three", "name": "Founder", "email": "founder@axxelathree.in",
+        "password": "password123", "accepted_tos": True,
+    })
+    agency_id = r.json()["agency_id"]
+    token = login_and_select("founder@axxelathree.in", agency_id)
+
+    r = client.post("/clients", json={"name": "Some Client Co"}, headers=auth_headers(token))
+    client_id = r.json()["id"]
+
+    r = client.post("/invites", json={"email": "client-contact@totallyexternal.com", "role": "client_user",
+                                        "client_id": client_id}, headers=auth_headers(token))
+    assert r.status_code == 200
+
+
+def test_agencies_without_a_domain_are_not_restricted():
+    agency = make_agency("No Domain Agency")
+    admin = make_user("admin@nodomaintest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    token = login_and_select("admin@nodomaintest.dev", agency)
+
+    r = client.post("/invites", json={"email": "anyone@wherever.com", "role": "agency_member"},
+                     headers=auth_headers(token))
+    assert r.status_code == 200
+
+
+def test_employee_record_captured_at_invite_acceptance_and_visible_to_admin_and_self():
+    r = client.post("/signup", json={
+        "agency_name": "Employee Records Co", "name": "Founder", "email": "founder@employeerecords.dev",
+        "password": "password123", "accepted_tos": True,
+    })
+    agency_id = r.json()["agency_id"]
+    admin_token = login_and_select("founder@employeerecords.dev", agency_id)
+
+    r = client.post("/invites", json={"email": "rohan@employeerecords.dev", "role": "agency_member"},
+                     headers=auth_headers(admin_token))
+    invite_token = r.json()["token"]
+
+    client.post("/invites/accept", json={
+        "token": invite_token, "name": "Rohan", "password": "password123",
+        "employee_id": "EMP-042", "department": "Engineering", "job_title": "Developer", "phone": "555-0199",
+    })
+
+    r = client.get("/team/members", headers=auth_headers(admin_token))
+    rohan = next(m for m in r.json() if m["name"] == "Rohan")
+    assert rohan["employee_id"] == "EMP-042"
+    assert rohan["department"] == "Engineering"
+    assert rohan["job_title"] == "Developer"
+
+    rohan_token = login_and_select("rohan@employeerecords.dev", agency_id)
+    r = client.get("/team/me", headers=auth_headers(rohan_token))
+    assert r.json()["employee_id"] == "EMP-042"
+    assert r.json()["job_title"] == "Developer"
+
+
+def test_branding_defaults_to_agency_name_and_can_be_customized():
+    agency = make_agency("Brand Test Agency")
+    admin = make_user("admin@brandtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    token = login_and_select("admin@brandtest.dev", agency)
+
+    r = client.get("/agency/branding", headers=auth_headers(token))
+    assert r.json() == {"brand_name": "Brand Test Agency", "logo_url": None}
+
+    r = client.put("/agency/branding", json={"brand_name": "Totally Custom Brand"}, headers=auth_headers(token))
+    assert r.json()["brand_name"] == "Totally Custom Brand"
+
+    r = client.get("/agency/branding", headers=auth_headers(token))
+    assert r.json()["brand_name"] == "Totally Custom Brand"
+
+
+def test_non_admin_cannot_change_branding():
+    agency = make_agency("Brand Test Agency 2")
+    admin = make_user("admin@brandtest2.dev")
+    member = make_user("member@brandtest2.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    member_token = login_and_select("member@brandtest2.dev", agency)
+
+    r = client.put("/agency/branding", json={"brand_name": "Hacked"}, headers=auth_headers(member_token))
+    assert r.status_code == 403
+
+
+def test_manual_plan_override_creates_a_printable_receipt():
+    agency = make_agency("Receipt Test Agency")
+    admin = make_user("admin@receipttest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    operator = make_user("operator@receipttest.dev")
+    d = db()
+    d.query(models.User).filter(models.User.id == operator).update({"is_superadmin": True})
+    d.commit()
+    d.close()
+
+    login_token = client.post("/auth/login", json={"email": "operator@receipttest.dev",
+                                                     "password": "password123"}).json()["login_token"]
+    platform_token = client.post("/platform/session", headers=auth_headers(login_token)).json()["platform_token"]
+    client.patch(f"/platform/agencies/{agency}/plan", json={"plan": "pro", "seat_limit": 20},
+                 headers=auth_headers(platform_token))
+
+    admin_token = login_and_select("admin@receipttest.dev", agency)
+    r = client.get("/billing/receipts", headers=auth_headers(admin_token))
+    assert len(r.json()) == 1
+    assert r.json()[0]["plan"] == "pro"
+    assert r.json()[0]["source"] == "manual_override"
+    assert r.json()[0]["receipt_number"].startswith("RCPT-")
+
+    receipt_id = r.json()[0]["id"]
+    r = client.get(f"/billing/receipts/{receipt_id}", headers=auth_headers(admin_token))
+    assert r.json()["agency_name"] == "Receipt Test Agency"

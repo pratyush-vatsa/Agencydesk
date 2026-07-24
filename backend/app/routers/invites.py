@@ -36,6 +36,20 @@ def create_or_resend_invite(
     agency = db.query(models.Agency).get(session.agency_id)
 
     if body.role in ("agency_admin", "agency_member"):
+        # Staff must share the agency's email domain - clients are
+        # external by definition, so this only applies to staff roles.
+        # Agencies that predate this feature (agency.email_domain is
+        # None) skip the check entirely rather than retroactively
+        # blocking invites for something that was never asked of them.
+        if agency.email_domain:
+            invited_domain = body.email.split("@")[-1].lower()
+            if invited_domain != agency.email_domain:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    f"Staff invites must use an @{agency.email_domain} email address to match your "
+                    f"agency's domain. \"{body.email}\" doesn't match.",
+                )
+
         # Client contacts don't count toward seats - only staff do. Checked
         # here (invite time) rather than at accept time, so an admin finds
         # out immediately rather than after the invitee has already gone
@@ -204,6 +218,8 @@ def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_d
             db.add(models.AgencyMembership(
                 user_id=user.id, agency_id=invite.agency_id,
                 role=models.AgencyRole(invite.role.value),
+                employee_id=body.employee_id, department=body.department,
+                job_title=body.job_title, phone=body.phone,
             ))
         elif exists.status == models.MembershipStatus.removed:
             exists.status = models.MembershipStatus.active

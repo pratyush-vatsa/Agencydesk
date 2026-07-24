@@ -133,6 +133,11 @@ def override_agency_plan(agency_id: str, body: PlanOverrideRequest,
         if body.seat_limit < 1:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "seat_limit must be at least 1")
         agency.seat_limit = body.seat_limit
+    if body.plan is not None:
+        from .billing import _create_receipt
+        _create_receipt(db, agency_id=agency.id, description="Manual plan override by platform operator",
+                         plan=agency.plan, amount_cents=0, source="manual_override",
+                         created_by_user_id=platform_user_id)
     db.commit()
     return {"status": "updated", "plan": agency.plan, "seat_limit": agency.seat_limit}
 

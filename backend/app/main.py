@@ -8,7 +8,7 @@ from .routers import (
     auth, invites, clients, projects, tasks, comments, files, time_entries, dashboard, team,
     notifications, intake_forms, team_chat, signup, platform, billing, account,
     project_templates, timer, recurring_tasks, slack_integration, webhooks, api_keys,
-    calendar_integration, standups,
+    calendar_integration, standups, branding,
 )
 from .database import SessionLocal
 from . import models
@@ -53,6 +53,7 @@ app.include_router(webhooks.router)
 app.include_router(api_keys.router)
 app.include_router(calendar_integration.router)
 app.include_router(standups.router)
+app.include_router(branding.router)
 
 
 def _send_due_tomorrow_reminders():
