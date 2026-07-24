@@ -11,6 +11,10 @@ export default function AcceptInvite() {
   const { loginWithToken, selectContext } = useAuth();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [employeeId, setEmployeeId] = useState("");
+  const [department, setDepartment] = useState("");
+  const [jobTitle, setJobTitle] = useState("");
+  const [phone, setPhone] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,7 +27,11 @@ export default function AcceptInvite() {
     setError("");
     setBusy(true);
     try {
-      const accepted = await api.acceptInvite({ token, name, password });
+      const accepted = await api.acceptInvite({
+        token, name, password,
+        employee_id: employeeId || null, department: department || null,
+        job_title: jobTitle || null, phone: phone || null,
+      });
       // We already have a valid identity token from accepting - no need to
       // send the person back through a login form and make them retype
       // what they just typed.
@@ -95,6 +103,31 @@ export default function AcceptInvite() {
                   (your browser may suggest a stronger one, but it's not mandatory here).
                 </div>
               </div>
+
+              <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+                If you're joining as agency staff, a few optional details for your team's records:
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="field">
+                  <label>Employee ID (optional)</label>
+                  <input value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} placeholder="e.g. EMP-042" />
+                </div>
+                <div className="field">
+                  <label>Job title (optional)</label>
+                  <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="e.g. Designer" />
+                </div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="field">
+                  <label>Department (optional)</label>
+                  <input value={department} onChange={(e) => setDepartment(e.target.value)} />
+                </div>
+                <div className="field">
+                  <label>Phone (optional)</label>
+                  <input value={phone} onChange={(e) => setPhone(e.target.value)} />
+                </div>
+              </div>
+
               <button className="btn" style={{ width: "100%", justifyContent: "center" }} disabled={busy}>
                 {busy ? "Setting up your account..." : "Accept & create account"}
               </button>

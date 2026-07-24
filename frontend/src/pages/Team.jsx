@@ -72,6 +72,13 @@ export default function Team() {
             <div>
               <div style={{ fontWeight: 600 }}>{m.name}</div>
               <div className="muted">{m.email}</div>
+              {(m.job_title || m.department || m.employee_id) && (
+                <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                  {m.job_title && m.job_title}{m.job_title && m.department && " · "}
+                  {m.department && m.department}
+                  {m.employee_id && ` · ID: ${m.employee_id}`}
+                </div>
+              )}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               {m.status === "removed" && <span className="vis-tag internal">Removed</span>}

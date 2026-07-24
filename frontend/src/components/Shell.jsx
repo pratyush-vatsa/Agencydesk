@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
-import { FolderKanban, Users, Mail, LogOut, ClipboardList, MessagesSquare, ArrowLeft, CreditCard, ShieldCheck, Landmark, Plug } from "lucide-react";
+import { FolderKanban, Users, Mail, LogOut, ClipboardList, MessagesSquare, MessageCircle, ArrowLeft, CreditCard, ShieldCheck, Landmark, Plug } from "lucide-react";
 import { useAuth } from "../AuthContext";
+import { api } from "../api";
 import Logo from "./Logo";
 import NotificationBell from "./NotificationBell";
 
@@ -9,6 +11,12 @@ import NotificationBell from "./NotificationBell";
 // consistent, only the accent color shifts.
 export default function Shell({ children, accent = "teal" }) {
   const { session, logout, enterPlatform } = useAuth();
+  const [brandName, setBrandName] = useState("AgencyDesk");
+
+  useEffect(() => {
+    if (!session?.access_token) return;
+    api.getBranding(session.access_token).then((b) => setBrandName(b.brand_name)).catch(() => {});
+  }, [session?.agency_id]);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -29,7 +37,7 @@ export default function Shell({ children, accent = "teal" }) {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-top-row">
-          <div className="wordmark"><Logo size={22} /> AgencyDesk</div>
+          <div className="wordmark"><Logo size={22} /> {brandName}</div>
           <NotificationBell />
         </div>
         <nav>
@@ -37,9 +45,14 @@ export default function Shell({ children, accent = "teal" }) {
             <FolderKanban size={16} /> Projects
           </NavLink>
           {session?.role !== "client_user" && (
-            <NavLink to="/team-chat" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
-              <MessagesSquare size={16} /> Team chat
-            </NavLink>
+            <>
+              <NavLink to="/team-chat" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
+                <MessagesSquare size={16} /> Team chat
+              </NavLink>
+              <NavLink to="/direct-messages" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
+                <MessageCircle size={16} /> Private messages
+              </NavLink>
+            </>
           )}
           {session?.role === "agency_admin" && (
             <>

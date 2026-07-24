@@ -209,6 +209,59 @@ export const api = {
 
   // ---- API keys ----
   listApiKeys: (token) => request("/api-keys", { token }),
+
+  // ---- branding (white-label) ----
+  getBranding: (token) => request("/agency/branding", { token }),
+  setBrandName: (token, brandName) => request("/agency/branding", { method: "PUT", token, body: { brand_name: brandName } }),
+  uploadLogo: (token, fileObj) => {
+    const fd = new FormData();
+    fd.append("file", fileObj);
+    return request("/agency/branding/logo", { method: "POST", token, formData: fd });
+  },
+  removeLogo: (token) => request("/agency/branding/logo", { method: "DELETE", token }),
+
+  // ---- billing receipts ----
+  listReceipts: (token) => request("/billing/receipts", { token }),
+  getReceipt: (token, id) => request(`/billing/receipts/${id}`, { token }),
+
+  // ---- employee record ----
+  getMyMembership: (token) => request("/team/me", { token }),
+
+  // ---- 1:1 direct messages ----
+  listConversations: (token) => request("/direct-messages/conversations", { token }),
+  getDirectThread: (token, otherUserId, taskId, projectId) => {
+    const params = new URLSearchParams();
+    if (taskId) params.set("task_id", taskId);
+    if (projectId) params.set("project_id", projectId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return request(`/direct-messages/thread/${otherUserId}${qs}`, { token });
+  },
+  sendDirectMessage: (token, body) => request("/direct-messages", { method: "POST", token, body }),
+  sendDirectMessageWithAttachment: (token, { recipientUserId, caption, taskId, projectId, fileObj }) => {
+    const fd = new FormData();
+    fd.append("recipient_user_id", recipientUserId);
+    fd.append("caption", caption || "");
+    if (taskId) fd.append("task_id", taskId);
+    if (projectId) fd.append("project_id", projectId);
+    fd.append("file", fileObj);
+    return request("/direct-messages/upload", { method: "POST", token, formData: fd });
+  },
+  toggleDirectMessageReaction: (token, messageId, emoji) =>
+    request(`/direct-messages/${messageId}/reactions?emoji=${encodeURIComponent(emoji)}`, { method: "POST", token }),
+
+  // ---- rich team (group) chat ----
+  sendTeamMessageWithAttachment: (token, fileObj, caption) => {
+    const fd = new FormData();
+    fd.append("file", fileObj);
+    fd.append("caption", caption || "");
+    return request("/team/chat/upload", { method: "POST", token, formData: fd });
+  },
+  createTeamPoll: (token, question, options) =>
+    request("/team/chat/poll", { method: "POST", token, body: { question, options } }),
+  voteOnTeamPoll: (token, pollId, optionId) =>
+    request(`/team/chat/polls/${pollId}/vote`, { method: "POST", token, body: { option_id: optionId } }),
+  toggleTeamMessageReaction: (token, messageId, emoji) =>
+    request(`/team/chat/${messageId}/reactions`, { method: "POST", token, body: { emoji } }),
   createApiKey: (token, name) => request("/api-keys", { method: "POST", token, body: { name } }),
   revokeApiKey: (token, id) => request(`/api-keys/${id}`, { method: "DELETE", token }),
 

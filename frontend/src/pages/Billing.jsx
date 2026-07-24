@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CreditCard, Check } from "lucide-react";
+import { CreditCard, Check, Receipt, Printer, X } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -13,6 +13,8 @@ const PLANS = [
 export default function Billing() {
   const { session } = useAuth();
   const [status, setStatus] = useState(null);
+  const [receipts, setReceipts] = useState(null);
+  const [openReceipt, setOpenReceipt] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busyPlan, setBusyPlan] = useState(null);
@@ -20,9 +22,20 @@ export default function Billing() {
   async function load() {
     try {
       setStatus(await api.getBillingStatus(session.access_token));
+      setReceipts(await api.listReceipts(session.access_token));
     } catch (err) { setError(err.message); }
   }
   useEffect(() => { load(); }, []);
+
+  async function viewReceipt(id) {
+    try {
+      setOpenReceipt(await api.getReceipt(session.access_token, id));
+    } catch (err) { setError(err.message); }
+  }
+
+  function formatCents(cents) {
+    return `$${(cents / 100).toFixed(2)}`;
+  }
 
   async function upgrade(plan) {
     setBusyPlan(plan);
@@ -95,6 +108,93 @@ export default function Billing() {
           </div>
         ))}
       </div>
+
+      {receipts && receipts.length > 0 && (
+        <>
+          <div className="section-title"><Receipt size={13} style={{ verticalAlign: -2 }} /> Receipts</div>
+          <div style={{ display: "grid", gap: 10, marginBottom: 20 }}>
+            {receipts.map((r) => (
+              <div key={r.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>{r.description}</div>
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                    {r.receipt_number} · {new Date(r.created_at).toLocaleDateString()} · {formatCents(r.amount_cents)}
+                  </div>
+                </div>
+                <button className="btn secondary" onClick={() => viewReceipt(r.id)}>View</button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {openReceipt && (
+        <div className="modal-backdrop no-print" onClick={() => setOpenReceipt(null)}>
+          <style>{`
+            @media print {
+              body * { visibility: hidden; }
+              .printable-receipt, .printable-receipt * { visibility: visible; }
+              .printable-receipt { position: absolute; top: 0; left: 0; width: 100%; padding: 40px; }
+              .no-print { display: none !important; }
+            }
+          `}</style>
+          <div className="modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="top-row no-print" style={{ marginBottom: 8 }}>
+              <h2>Receipt</h2>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn" onClick={() => window.print()}><Printer size={13} /> Print</button>
+                <button className="btn secondary" onClick={() => setOpenReceipt(null)}><X size={14} /> Close</button>
+              </div>
+            </div>
+
+            <div className="printable-receipt">
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 24 }}>
+                <div>
+                  <div style={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: 20 }}>{openReceipt.agency_name}</div>
+                  {openReceipt.agency_website && <div className="muted" style={{ fontSize: 12 }}>{openReceipt.agency_website}</div>}
+                  {openReceipt.agency_industry && <div className="muted" style={{ fontSize: 12 }}>{openReceipt.agency_industry}</div>}
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <div className="muted" style={{ fontSize: 12 }}>Receipt</div>
+                  <div style={{ fontWeight: 700 }}>{openReceipt.receipt_number}</div>
+                  <div className="muted" style={{ fontSize: 12 }}>{new Date(openReceipt.created_at).toLocaleDateString()}</div>
+                </div>
+              </div>
+
+              <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 20 }}>
+                <thead>
+                  <tr style={{ borderBottom: "2px solid var(--line)", textAlign: "left" }}>
+                    <th style={{ padding: "8px 0", fontSize: 12 }}>Description</th>
+                    <th style={{ padding: "8px 0", fontSize: 12 }}>Plan</th>
+                    <th style={{ padding: "8px 0", fontSize: 12, textAlign: "right" }}>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                    <td style={{ padding: "10px 0", fontSize: 13 }}>{openReceipt.description}</td>
+                    <td style={{ padding: "10px 0", fontSize: 13 }}>{openReceipt.plan}</td>
+                    <td style={{ padding: "10px 0", fontSize: 13, textAlign: "right" }}>{formatCents(openReceipt.amount_cents)}</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 20 }}>
+                <div style={{ textAlign: "right" }}>
+                  <div className="muted" style={{ fontSize: 12 }}>Total</div>
+                  <div style={{ fontSize: 20, fontWeight: 700 }}>{formatCents(openReceipt.amount_cents)} {openReceipt.currency?.toUpperCase()}</div>
+                </div>
+              </div>
+
+              <p className="muted" style={{ fontSize: 11 }}>
+                {openReceipt.source === "manual_override" && "Issued by a platform administrator."}
+                {openReceipt.source === "webhook" && "Confirmed via Stripe."}
+                {openReceipt.source === "checkout" && "Confirmed via checkout."}
+                {openReceipt.created_by_name && ` · Processed by ${openReceipt.created_by_name}`}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </Shell>
   );
 }

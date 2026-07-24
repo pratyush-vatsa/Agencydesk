@@ -17,6 +17,7 @@ export default function SecuritySettings() {
   const [justChanged, setJustChanged] = useState(null); // local override right after enable/disable, before the session next refreshes
   const is2FAEnabled = justChanged !== null ? justChanged : session.totp_enabled;
   const [calendarStatus, setCalendarStatus] = useState(null);
+  const [myMembership, setMyMembership] = useState(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
@@ -25,6 +26,7 @@ export default function SecuritySettings() {
 
   useEffect(() => {
     api.getCalendarStatus(session.access_token).then(setCalendarStatus).catch(() => {});
+    api.getMyMembership(session.access_token).then(setMyMembership).catch(() => {});
     const params = new URLSearchParams(window.location.search);
     if (params.get("calendar") === "connected") setNotice("Google Calendar connected.");
     if (params.get("calendar") === "error") setError("Couldn't connect Google Calendar - please try again.");
@@ -183,6 +185,21 @@ export default function SecuritySettings() {
           </form>
         )}
       </div>
+
+      {myMembership && (myMembership.employee_id || myMembership.department || myMembership.job_title || myMembership.phone) && (
+        <div className="card" style={{ maxWidth: 480, marginTop: 20 }}>
+          <div style={{ fontWeight: 600, marginBottom: 10 }}>Your employee record</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 13 }}>
+            {myMembership.employee_id && <div><span className="muted">Employee ID</span><br />{myMembership.employee_id}</div>}
+            {myMembership.job_title && <div><span className="muted">Job title</span><br />{myMembership.job_title}</div>}
+            {myMembership.department && <div><span className="muted">Department</span><br />{myMembership.department}</div>}
+            {myMembership.phone && <div><span className="muted">Phone</span><br />{myMembership.phone}</div>}
+          </div>
+          <p className="muted" style={{ fontSize: 11, marginTop: 12 }}>
+            Given when you accepted your invite - visible to any admin on your team's roster too.
+          </p>
+        </div>
+      )}
 
       <div className="card" style={{ maxWidth: 480, marginTop: 20 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>

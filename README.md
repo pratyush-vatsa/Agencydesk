@@ -499,6 +499,39 @@ Google credentials configured, it also creates a real Calendar event with a
 generated Meet link inviting every member - without that, everyone still
 gets notified with the static link, which works fine on its own.
 
+## Team collaboration & agency identity
+
+- **Domain-matched signup**: the founding admin's own email domain
+  (`admin@axxela.in` → `axxela.in`) becomes the agency's staff domain -
+  invites to new staff (not clients, who are external by definition) must
+  match it. Agencies from before this feature existed are never
+  retroactively restricted.
+- **Employee records**: when someone accepts a staff invite, they can add
+  an employee ID, department, job title, and phone - visible to any admin
+  on the Team page, and to the person themselves under Security settings.
+- **White-labeling**: Integrations page → Branding - upload a logo and set
+  a custom name shown instead of "AgencyDesk" throughout the app and the
+  client portal. Deliberately does **not** include actual subdomain/
+  custom-domain routing (`clientname.pixelco.agencydesk.com` or a fully
+  custom domain) - that's real DNS/reverse-proxy/TLS infrastructure a
+  single-process app can't provide; a name and logo give the white-label
+  look without pretending to solve hosting infrastructure this project
+  was never scoped to touch.
+- **Billing receipts**: Billing page now lists every plan-changing event
+  (checkout completion or a platform-admin manual override) with a real,
+  printable receipt - click "View" then "Print" for a clean, receipt-only
+  layout (everything else on the page is hidden via print CSS).
+- **1:1 private chat**: sidebar → Private messages - real one-on-one
+  threads between staff, optionally scoped to a specific task or project
+  (the same two people can have both a general thread and a separate
+  task-specific one, and switching between them never bleeds the wrong
+  messages in). Supports file/image/video/audio attachments and emoji
+  reactions, same as group chat.
+- **Richer group chat**: Team chat now supports real file/media/document
+  attachments (rendered inline for images/video/audio, a download link
+  otherwise), emoji reactions with a quick-pick bar, and polls (create,
+  vote, change your vote) with live result bars.
+
 ## Notes on a few implementation details
 
 - **File storage**: uploaded files are written to `backend/uploads/`,

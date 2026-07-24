@@ -7,7 +7,10 @@ import AuthBrandPanel from "../components/AuthBrandPanel";
 
 export default function Signup() {
   const { loginWithToken, selectContext } = useAuth();
-  const [form, setForm] = useState({ agency_name: "", name: "", email: "", password: "" });
+  const [form, setForm] = useState({
+    agency_name: "", name: "", email: "", password: "",
+    industry: "", company_size: "", website: "", phone: "", job_title: "",
+  });
   const [acceptedTos, setAcceptedTos] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -60,6 +63,40 @@ export default function Signup() {
               <div className="field">
                 <label>Email</label>
                 <input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                <div className="field-hint">
+                  Team members you invite later will need an email on this same domain.
+                </div>
+              </div>
+              <div className="field">
+                <label>Your job title (optional)</label>
+                <input value={form.job_title} onChange={(e) => setForm({ ...form, job_title: e.target.value })}
+                       placeholder="e.g. Founder, Creative Director" />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="field">
+                  <label>Industry (optional)</label>
+                  <input value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} placeholder="e.g. Marketing" />
+                </div>
+                <div className="field">
+                  <label>Company size (optional)</label>
+                  <select value={form.company_size} onChange={(e) => setForm({ ...form, company_size: e.target.value })}>
+                    <option value="">Select...</option>
+                    <option value="1-10">1-10</option>
+                    <option value="11-50">11-50</option>
+                    <option value="51-200">51-200</option>
+                    <option value="200+">200+</option>
+                  </select>
+                </div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="field">
+                  <label>Website (optional)</label>
+                  <input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="https://" />
+                </div>
+                <div className="field">
+                  <label>Phone (optional)</label>
+                  <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                </div>
               </div>
               <div className="field">
                 <label>Password</label>

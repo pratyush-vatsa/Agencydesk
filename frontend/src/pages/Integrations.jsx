@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { MessageCircle, Webhook, KeyRound, Trash2, Plus, Send } from "lucide-react";
+import { MessageCircle, Webhook, KeyRound, Trash2, Plus, Send, Palette } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -19,6 +19,9 @@ export default function Integrations() {
   const [newSecret, setNewSecret] = useState(null);
 
   const [apiKeys, setApiKeys] = useState(null);
+  const [branding, setBranding] = useState(null);
+  const [brandNameInput, setBrandNameInput] = useState("");
+  const [logoBusy, setLogoBusy] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
   const [newRawKey, setNewRawKey] = useState(null);
 
@@ -28,9 +31,36 @@ export default function Integrations() {
       setWebhooks(await api.listWebhooks(session.access_token));
       setEventTypes(await api.listWebhookEventTypes(session.access_token));
       setApiKeys(await api.listApiKeys(session.access_token));
+      const b = await api.getBranding(session.access_token);
+      setBranding(b);
+      setBrandNameInput(b.brand_name);
     } catch (err) { setError(err.message); }
   }
   useEffect(() => { load(); }, []);
+
+  async function saveBrandName(e) {
+    e.preventDefault();
+    try {
+      await api.setBrandName(session.access_token, brandNameInput);
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function uploadLogoFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLogoBusy(true);
+    try {
+      await api.uploadLogo(session.access_token, file);
+      load();
+    } catch (err) { setError(err.message); }
+    finally { setLogoBusy(false); }
+  }
+
+  async function removeLogo() {
+    try { await api.removeLogo(session.access_token); load(); }
+    catch (err) { setError(err.message); }
+  }
 
   async function saveSlack(e) {
     e.preventDefault();
@@ -103,6 +133,32 @@ export default function Integrations() {
 
       {error && <div className="error-banner">{error}</div>}
       {notice && <div className="card" style={{ marginBottom: 20, borderColor: "var(--accent)" }}>{notice}</div>}
+
+      <div className="card" style={{ marginBottom: 24, maxWidth: 560 }}>
+        <div className="section-title" style={{ marginTop: 0 }}><Palette size={13} style={{ verticalAlign: -2 }} /> Branding (white-label)</div>
+        <p className="muted" style={{ marginBottom: 12, fontSize: 12.5 }}>
+          Shown instead of "AgencyDesk" in your team's UI and the client portal. A custom subdomain
+          or fully custom domain isn't something this deployment can provide (that's real DNS/hosting
+          infrastructure) - name and logo give the white-label look without pretending to solve that.
+        </p>
+        {branding?.logo_url && (
+          <div style={{ marginBottom: 12, display: "flex", alignItems: "center", gap: 12 }}>
+            <img src={`${import.meta.env.VITE_API_URL || "http://localhost:8000"}${branding.logo_url}`}
+                 alt="Agency logo" style={{ height: 40, borderRadius: 6 }} />
+            <button className="btn secondary" onClick={removeLogo}><Trash2 size={13} /> Remove logo</button>
+          </div>
+        )}
+        <div style={{ marginBottom: 14 }}>
+          <label className="btn secondary" style={{ cursor: "pointer", display: "inline-flex" }}>
+            {logoBusy ? "Uploading..." : "Upload logo"}
+            <input type="file" accept="image/*" onChange={uploadLogoFile} style={{ display: "none" }} disabled={logoBusy} />
+          </label>
+        </div>
+        <form onSubmit={saveBrandName} style={{ display: "flex", gap: 8 }}>
+          <input value={brandNameInput} onChange={(e) => setBrandNameInput(e.target.value)} style={{ flex: 1 }} />
+          <button className="btn">Save name</button>
+        </form>
+      </div>
 
       <div className="card" style={{ marginBottom: 24, maxWidth: 560 }}>
         <div className="section-title" style={{ marginTop: 0 }}><MessageCircle size={13} style={{ verticalAlign: -2 }} /> Slack</div>
