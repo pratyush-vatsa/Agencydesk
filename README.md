@@ -61,6 +61,17 @@ uvicorn app.main:app --reload --port 8000
 
 The API is now at `http://localhost:8000` (docs at `/docs`).
 
+**Notice there's no `.env` file anywhere in these steps - that's intentional,
+not an oversight.** Every setting has a working default built into the code
+itself (database connection, secret key, etc.), so the app runs completely
+normally with zero `.env` file at all. You only ever need to create one -
+by running `cp .env.example .env` - the moment you want one of the
+*optional* real integrations instead of its built-in fallback: real invite
+emails (see "Testing the invite flow" below), real Stripe billing, or real
+Google Calendar sync. Skip all of that entirely for now if you just want to
+run and explore the app; every one of those sections is clearly optional
+and can be added later without redoing anything above.
+
 Seed script prints the accounts it creates. Everyone's password is
 `password123`. The interesting ones:
 
@@ -343,10 +354,16 @@ task/project model.
   mark it blocked by another task in the same project (rejects circular
   and cross-project dependencies), or the Subtasks section to break it into
   smaller pieces.
-- **Project templates**: sidebar → Templates → build one with several task
-  rows (title, internal/client-visible, priority, "due N days after
-  project start"). Then "New project" offers "start from a template"
-  instead of blank, instantiating every task pre-scoped exactly as defined.
+- **Project templates**: every agency starts with three ready-to-use
+  templates (Website Redesign - 12 tasks, Logo Design - 7 tasks, Brand
+  Marketing Campaign - 8 tasks), auto-seeded the moment the agency is
+  created (both demo agencies and real self-serve signups) - no empty
+  Templates page to build from scratch. Fully editable/deletable
+  afterwards. Sidebar → Templates to see/adjust them, or build entirely new
+  ones with several task rows (title, internal/client-visible, priority,
+  "due N days after project start"). "New project" offers "start from a
+  template" instead of blank, instantiating every task pre-scoped exactly
+  as defined.
 - **Real timer**: any task → Time logged section → Start timer (live
   elapsed counter) → Stop, which converts the elapsed time into a real
   logged entry. Starting a new timer on a different task automatically

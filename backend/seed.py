@@ -21,6 +21,7 @@ import uuid
 from app.database import SessionLocal, engine
 from app import models
 from app.auth import hash_password
+from app.default_templates import seed_default_templates
 
 PASSWORD = "password123"
 
@@ -66,6 +67,7 @@ pixel_member = make_user("dev@pixelco.dev", "Dev (Pixel Member)")
 
 db.add(models.AgencyMembership(user_id=pixel_admin.id, agency_id=pixel.id, role=models.AgencyRole.agency_admin))
 db.add(models.AgencyMembership(user_id=pixel_member.id, agency_id=pixel.id, role=models.AgencyRole.agency_member))
+seed_default_templates(db, agency_id=pixel.id, created_by_user_id=pixel_admin.id)
 
 pixel_client = models.Client(agency_id=pixel.id, name="Acme Retail")
 db.add(pixel_client)
@@ -129,6 +131,7 @@ nw_member = make_user("dev@northwind.dev", "Sam (Northwind Member)")
 
 db.add(models.AgencyMembership(user_id=nw_admin.id, agency_id=northwind.id, role=models.AgencyRole.agency_admin))
 db.add(models.AgencyMembership(user_id=nw_member.id, agency_id=northwind.id, role=models.AgencyRole.agency_member))
+seed_default_templates(db, agency_id=northwind.id, created_by_user_id=nw_admin.id)
 
 nw_client = models.Client(agency_id=northwind.id, name="Globex Corp")
 db.add(nw_client)

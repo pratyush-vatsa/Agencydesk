@@ -7,6 +7,7 @@ from .. import models
 from ..database import get_db
 from ..auth import hash_password, create_login_token, new_secure_token
 from ..email_service import send_verification_email
+from ..default_templates import seed_default_templates
 
 router = APIRouter(tags=["signup"])
 
@@ -53,6 +54,13 @@ def signup(body: SignupRequest, db: Session = Depends(get_db)):
     db.flush()
 
     db.add(models.AgencyMembership(user_id=user.id, agency_id=agency.id, role=models.AgencyRole.agency_admin))
+
+    # A brand-new agency gets a few ready-to-use project templates instead
+    # of an empty Templates page - "Website Redesign," "Logo Design," and
+    # "Brand Marketing Campaign" already have sensible tasks pre-scoped
+    # internal/client-visible. Fully editable/deletable afterwards - this
+    # is a starting point, not something locked in.
+    seed_default_templates(db, agency_id=agency.id, created_by_user_id=user.id)
 
     verify_token = new_secure_token()
     db.add(models.AuthToken(

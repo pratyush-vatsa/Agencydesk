@@ -10,6 +10,26 @@ from .conftest import (
 from app import models
 
 
+def test_signup_seeds_starter_project_templates():
+    r = client.post("/signup", json={
+        "agency_name": "Templated Agency", "name": "Founder", "email": "founder@templatedagency.dev",
+        "password": "password123", "accepted_tos": True,
+    })
+    agency_id = r.json()["agency_id"]
+    login_token = r.json()["login_token"]
+
+    d = db()
+    contexts = client.get("/auth/contexts", headers=auth_headers(login_token)).json()["contexts"]
+    d.close()
+    session_token = client.post("/auth/select-context", json={"kind": "agency", "agency_id": agency_id},
+                                 headers=auth_headers(login_token)).json()["access_token"]
+
+    r = client.get("/project-templates", headers=auth_headers(session_token))
+    names = {t["name"] for t in r.json()}
+    assert names == {"Website Redesign", "Logo Design", "Brand Marketing Campaign"}
+    assert all(t["task_count"] > 0 for t in r.json())
+
+
 def test_self_serve_signup_creates_agency_and_first_admin():
     r = client.post("/signup", json={
         "agency_name": "Brand New Agency", "name": "Founder", "email": "founder@newagency.dev",
