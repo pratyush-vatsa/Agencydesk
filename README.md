@@ -4,6 +4,12 @@ A multi-tenant client & project management platform for agency-client work.
 One deployment, many agencies; each agency manages its own clients, projects,
 and invites clients into a portal scoped to only their own work.
 
+What started as a take-home assignment has grown into a fuller, sellable-SaaS
+shape: self-serve signup, billing, a real richer workflow (dependencies,
+templates, timers, approvals, recurring tasks), and integrations (Slack,
+Zapier/Make webhooks, a public API, Google Calendar). All of that is layered
+on top of the original tenant-isolation design without changing it.
+
 Stack: **FastAPI + SQLAlchemy + Alembic + PostgreSQL** (backend), **React +
 Vite** (frontend).
 
@@ -65,6 +71,7 @@ Seed script prints the accounts it creates. Everyone's password is
 | `admin@northwind.dev` | agency_admin at **Northwind Digital** |
 | `dev@northwind.dev` | agency_member at **Northwind Digital** |
 | `jordan@sharedcontact.dev` | **client contact in both agencies** at once (the "one person, two agencies" case) — logging in shows a context picker |
+| `operator@agencydesk.dev` | **platform superadmin** — has no agency of its own, so logging in drops you straight into the platform admin dashboard |
 
 ### 3. Frontend
 
@@ -86,14 +93,16 @@ source venv/bin/activate
 DATABASE_URL=postgresql://postgres:postgres@localhost/agencydesk_test pytest tests/ -v
 ```
 
-33 tests, organized by the edge cases the assignment calls out:
+**82 tests**, organized by feature area:
 
 - `test_tenant_isolation.py` — cross-tenant reads/writes always 404, never leak via list endpoints
 - `test_client_visibility.py` — internal content is blocked on every path (list, direct fetch, comments, files, dashboard aggregation), and client-authored comments can't be smuggled in as internal
 - `test_identity.py` — one email, two agencies, two different roles, one login
-- `test_invites.py` — resending an invite reuses the row instead of duplicating it; accepting the same invite twice is rejected the second time; accepting a second agency's invite reuses an existing identity
-- `test_member_removal.py` — unassigning/removing a team member auto-clears their task assignments with an audit trail, a removed member loses access, standby keeps login while clearing assignments, role changes work and can't be used to self-demote, and a role/status change actually takes effect via session refresh (not just baked into a stale token)
-- `test_bonus_features.py` — notifications are generated correctly and never leak across agencies even for a person with staff access in two of them; the full send-form → client-submits → admin-reviews → project-created lifecycle, with tenant isolation on the project-request queue and the client activity log
+- `test_invites.py` — resending an invite reuses the row instead of duplicating it; accepting the same invite twice is rejected the second time; accepting a second agency's invite reuses an existing identity; a wrong password on an existing account is rejected (not silently logged in); a fully-dormant identity can fully reset via a new invite
+- `test_member_removal.py` — unassigning/removing a team member auto-clears their task assignments with an audit trail, a removed member loses access, standby keeps login while clearing assignments, role changes work and can't be used to self-demote, and a role/status change actually takes effect via session refresh (not baked into a stale token) — including for a superadmin using their own agency session
+- `test_bonus_features.py` — notifications never leak across agencies even for a person with staff access in two of them; the full send-form → client-submits → admin-reviews → project-created lifecycle; strict per-conversation chat separation (General vs. a specific project never bleed together) and conversation-labeled notifications
+- `test_saas_features.py` — self-serve signup (+ ToS requirement, duplicate-email rejection), password reset (generic anti-enumeration response, single-use token), email verification, 2FA setup/enable/login-challenge/disable, platform superadmin (agency list/suspend/unsuspend/detail/manual plan override, and the one-click dual-role path), seat-limit enforcement, account export/deletion (PII scrubbed, login permanently blocked)
+- `test_richer_workflow.py` — task dependency cycle detection (direct and multi-hop) and cross-project rejection, subtask creation, project template instantiation contents, real timer auto-stop behavior, time entry approval (including "can't approve your own time"), recurring-task validation, Slack/webhook/API-key/calendar/standup basics
 
 ## Troubleshooting
 
@@ -137,7 +146,10 @@ guessing an ID):**
    Acme Retail context.
 3. The internal-only task is simply not in the list at all. Open the
    client-visible task that now has both an internal and a client-visible
-   comment on it - only the client-visible one shows up.
+   comment on it - only the client-visible one shows up. Comment author
+   names are also masked for the client - they'll see "Agency team," never
+   the actual staff member's name, even though staff always see everyone's
+   real name (including the client's).
 4. Check the dashboard stat row on both logins side by side - the client's
    task counts and hours are smaller, because internal tasks/hours are
    excluded from the aggregation too, not just the task list.
@@ -211,7 +223,227 @@ there's no risk of spamming anyone while testing. If you want an invite to
 land in an actual real-world inbox (e.g. your own Gmail) instead, use the
 Gmail section further down in `backend/.env.example` with an [App
 Password](https://myaccount.google.com/apppasswords) - just know that one
-does send real email.
+does send real email. This same SMTP config is also what sends password
+reset and email verification links once you set it up.
+
+## Turning this into a sellable SaaS
+
+Everything in this section was added on top of the original assignment to
+close the gap between "take-home demo" and "something you could actually
+launch." All of it works with **zero configuration** - the paid/external
+pieces (Stripe, Google Calendar) gracefully report "not configured" instead
+of crashing anything.
+
+### Self-serve signup, password reset, email verification, ToS, 2FA
+
+These need no setup at all beyond what you already did above:
+
+- **Sign up a brand-new agency**: go to `/signup` from the login page -
+  creates a real `Agency` + you as its first `agency_admin`, no seed script
+  involved.
+- **Forgot password**: `/forgot-password` → `/reset-password?token=...` -
+  without SMTP configured (see "Testing the invite flow" above), the reset
+  link is only logged server-side; configure Mailtrap the same way to see
+  it as a real email.
+- **Email verification**: sent automatically on signup; same SMTP
+  dependency as above to see the actual email, otherwise check the backend
+  console output for the link.
+- **2FA**: Security settings page → Set up 2FA → scan the real QR code with
+  Google Authenticator/Authy/1Password, or type the secret in manually.
+  Once enabled, logging in will ask for a 6-digit code.
+- **Terms of Service / Privacy Policy** (`/terms`, `/privacy`): real
+  written content, clearly marked as a placeholder that would need actual
+  legal review before a real launch.
+
+### Platform admin (the "you, the SaaS operator" view)
+
+Sign in as `operator@agencydesk.dev` / `password123` - since it has no
+agency of its own, you land straight in the platform dashboard: every
+agency's plan/seats/clients/projects, suspend/unsuspend (a suspended
+agency's users immediately lose the ability to select that context),
+per-agency detail (staff/clients/projects), and a manual plan/seat-limit
+override for support gestures or before Stripe is configured.
+
+There's deliberately **no API to grant superadmin** - only a script, run
+with direct database access:
+```bash
+cd backend
+source venv/bin/activate
+python make_superadmin.py someone@example.com          # grant
+python make_superadmin.py someone@example.com --revoke # revoke
+```
+
+If a user is a superadmin **and** an ordinary `agency_admin` somewhere,
+they'll see a "Platform Admin" link in the sidebar to jump into platform
+mode without a separate login.
+
+### Billing (Stripe) — completely free to set up and test
+
+Stripe's test mode never touches real money and needs no credit card to use.
+
+1. **Create an account** at [stripe.com](https://stripe.com) - no card
+   needed for test mode.
+2. Make sure the dashboard's mode toggle (top of the page) is on **Test
+   mode**.
+3. **Get your secret key**: Dashboard → Developers → API keys → copy the
+   key starting with `sk_test_...`.
+4. **Create two products with prices**: Dashboard → Product catalog → Add
+   product → name it "Pro", give it a recurring price (any amount - it's
+   fake test-mode money) → save. Repeat for "Enterprise". Click into each
+   price row (not just the product) to see its ID, starting with
+   `price_...`.
+   - If you'd rather leave "Enterprise" as a real sales conversation
+     instead of self-serve checkout, just don't set
+     `STRIPE_PRICE_ENTERPRISE` at all - clicking upgrade will show a
+     graceful "not configured for this plan" message instead of a real
+     checkout, which is arguably more honest than a fake self-serve price
+     for a "Contact us" tier anyway.
+5. **Get a webhook signing secret** (no public URL needed for local dev):
+   install the [Stripe CLI](https://github.com/stripe/stripe-cli/releases)
+   (`brew install stripe/stripe-cli/stripe` on Mac), then:
+   ```bash
+   stripe login
+   stripe listen --forward-to localhost:8000/billing/webhook
+   ```
+   This prints a `whsec_...` secret - **leave this command running** in
+   its own terminal tab the whole time you're testing checkout; it's what
+   actually delivers Stripe's events to your app. It doesn't matter what
+   folder you run it from - it's a standalone tool, not part of this repo.
+6. Fill in `backend/.env`:
+   ```bash
+   STRIPE_SECRET_KEY=sk_test_...
+   STRIPE_WEBHOOK_SECRET=whsec_...
+   STRIPE_PRICE_PRO=price_...
+   STRIPE_PRICE_ENTERPRISE=price_...
+   ```
+   Restart the backend.
+7. **Test a checkout**: Billing page → Upgrade to Pro → use Stripe's
+   official test card `4242 4242 4242 4242`, any future expiry, any CVC.
+   Use `4000 0000 0000 0002` to simulate a declined card instead.
+
+Without any of this configured, seat limits still work off the database
+directly (`Agency.seat_limit`), and the Billing page shows plan/usage
+correctly - you just can't run a real checkout until the above is set up.
+
+### Account export / deletion
+
+Available to any signed-in user (not just admins) via the API right now
+(`GET /account/export`, `POST /account/delete`) - export returns everything
+you've personally authored as JSON; deletion scrubs your name/email/
+password and permanently blocks future login, without breaking historical
+comments/time entries other people can still see (they show as authored by
+"Deleted User" instead).
+
+## Richer workflow features
+
+All of these need zero configuration - they're pure additions to the core
+task/project model.
+
+- **Task dependencies & subtasks**: open any task → Dependencies section to
+  mark it blocked by another task in the same project (rejects circular
+  and cross-project dependencies), or the Subtasks section to break it into
+  smaller pieces.
+- **Project templates**: sidebar → Templates → build one with several task
+  rows (title, internal/client-visible, priority, "due N days after
+  project start"). Then "New project" offers "start from a template"
+  instead of blank, instantiating every task pre-scoped exactly as defined.
+- **Real timer**: any task → Time logged section → Start timer (live
+  elapsed counter) → Stop, which converts the elapsed time into a real
+  logged entry. Starting a new timer on a different task automatically
+  stops whichever one was already running.
+- **Time entry approval**: an agency_admin sees Approve/Reject buttons on
+  any pending entry - useful once invoicing sits on top of logged time, so
+  you're not billing for hours nobody signed off on.
+- **Recurring tasks**: any project → Automations button → set up a
+  weekly/monthly recurring task; a background loop (checks every 15
+  minutes) creates the real task when it's due and advances to the next
+  occurrence.
+
+## Integrations
+
+### Slack — free, ~2 minutes
+
+1. In Slack: **Settings → Manage apps → (or workspace admin) → search
+   "Incoming Webhooks"** → add it to a channel. Slack gives you a URL
+   starting with `https://hooks.slack.com/services/...`.
+2. In AgencyDesk: sidebar → Integrations → paste that URL → Connect.
+3. Click "Send test message" to confirm it landed in the right channel.
+
+Currently wired into a representative subset of events (task created, task
+status changed, comment posted, project created) - documented in
+`app/notifications.py`, not literally every single event in the system.
+
+### Outgoing webhooks (the Zapier / Make integration point) — free
+
+1. In Zapier: create a Zap with a **"Webhooks by Zapier" → Catch Hook**
+   trigger (or in Make: a **Custom webhook** module) - both give you a URL
+   to paste, free on their free tiers.
+2. In AgencyDesk: Integrations page → paste that URL, check which events
+   you want → Add webhook. The signing secret is shown **once** - save it
+   if you want to verify payloads are genuinely from AgencyDesk (HMAC-SHA256
+   over the raw body, in an `X-AgencyDesk-Signature` header).
+
+### Public API + API keys — free
+
+Integrations page → generate a key (shown once, starts with `ad_live_`) →
+use it as a normal `Authorization: Bearer <key>` header against any
+endpoint this app itself uses, e.g.:
+```bash
+curl -H "Authorization: Bearer ad_live_..." http://localhost:8000/projects
+```
+Revoking a key in the UI takes effect immediately.
+
+### Google Calendar (due-date sync, standups with real Meet links)
+
+**Honest recommendation: this one is worth skipping unless you specifically
+want it.** It's the one integration in this project with real friction, and
+it's entirely optional - due-date reminders and project standups already
+work fully via in-app notifications with zero configuration here.
+
+The friction, if you still want to set it up: Google now requires a
+**billing account with a payment method attached** before enabling *any*
+API in a Cloud project, even for free-tier-only usage. For an Indian
+billing address specifically, Google enforces an identity-verification
+process that can involve a card/bank authorization hold - it's described by
+Google as a temporary hold rather than a guaranteed charge, but we can't
+promise that for your specific bank/card, so proceed with that in mind.
+
+If you decide to go ahead anyway:
+
+1. [console.cloud.google.com](https://console.cloud.google.com) → New
+   Project (free to create).
+2. **APIs & Services → Library** → search "Google Calendar API" → Enable.
+3. **APIs & Services → Google Auth Platform** (this replaced the old
+   "OAuth consent screen" menu) → choose **External** user type → fill in
+   the basics → on the **Audience** tab, you'll be in **Testing** status
+   (free, no verification needed) → **Add users** and add your own Google
+   account so you can actually sign in (a testing-mode app is capped at 100
+   test users, and sessions can expire after ~7 days, which is fine for
+   development).
+4. **Data Access** tab → Add scope `.../auth/calendar.events`.
+5. **Clients** tab → Create client → Web application → **Authorized
+   redirect URIs**, add exactly:
+   ```
+   http://localhost:8000/integrations/calendar/callback
+   ```
+6. Copy the Client ID and Client Secret into `backend/.env`:
+   ```bash
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   ```
+   Restart the backend.
+7. Security settings page → Connect Google Calendar → sign in with the
+   Google account you added as a test user.
+
+### Project standups (daily/weekly Meet sessions)
+
+Any project → Automations button → set a daily/weekly time and (optionally)
+a static meeting link. A background loop (checks every minute) notifies
+every assigned member plus the organizer at the scheduled time. If the
+organizer has a real Google Calendar connected **and** the server has real
+Google credentials configured, it also creates a real Calendar event with a
+generated Meet link inviting every member - without that, everyone still
+gets notified with the static link, which works fine on its own.
 
 ## Notes on a few implementation details
 
@@ -224,60 +456,46 @@ does send real email.
   is running - useful for demonstrating endpoints directly in the Loom.
 - **Role/status changes take effect live**: a session token bakes in the
   role at the moment it's issued, so the frontend quietly calls
-  `POST /auth/refresh-session` every 15 seconds and swaps in a fresh token
+  `POST /auth/refresh-session` every 6 seconds and swaps in a fresh token
   reflecting the current membership - promoting/demoting someone, or
   putting them on standby/removing them, takes effect within that window
   without requiring a manual logout. If access has actually been revoked,
   that same refresh call returns 401 and the frontend logs the person out
   cleanly instead of leaving them on a dead session.
-- **Client conversations are project-scoped**: the "Message client"/"Message
-  the agency" panels let either side pick which project a conversation is
-  about (or leave it general), so discussion about "Website Redesign" and
-  "Logo Design" for the same client stay in separate threads instead of one
-  blended feed.
+- **Client conversations are project-scoped and strictly separated**: the
+  "Message client"/"Message the agency" panels let either side pick which
+  project a conversation is about (or leave it general) - switching between
+  them shows only what was said in that exact thread, the same as switching
+  contacts in a chat app, with nothing bleeding between General and any
+  specific project's conversation.
+- **Comment/file author identity is resolved server-side, not just hidden
+  in the UI**: a client viewer's API response literally never contains an
+  agency staff member's real name (shown as "Agency team" instead) -
+  staff viewers always see everyone's real name, including the client's.
+- **API keys and webhook/Stripe secrets are hashed or shown exactly once**,
+  the same principle as a password - there's no "show it again" recovery
+  path if you lose one, only revoke-and-regenerate.
 
 ## What's implemented vs. out of scope
 
 Built: project & task boards, client portal with visibility rules, time
 tracking, file uploads with client approval, per-project dashboards,
-multi-tenancy & the three roles, all five required edge cases, and both
-bonus features:
+multi-tenancy & the three roles, all five required edge cases, both bonus
+features (client intake → project requests, and a full automations/
+notifications trigger matrix), and - beyond the original assignment - a
+complete path to a sellable SaaS (signup, billing, platform admin, 2FA,
+account deletion), a richer core workflow (dependencies, subtasks,
+templates, timers, approvals, recurring tasks), and real integrations
+(Slack, Zapier/Make webhooks, a public API, Google Calendar/Meet).
 
-- **Client intake -> project requests** - not a public link. The real
-  flow: an admin invites a client -> the client accepts and gets portal
-  access -> the admin is notified specifically that a client account was
-  created -> the admin sends a form to that client from inside the app
-  (`/intake-forms`) - either the built-in "New Project Request" template
-  (Project Name, Business Name, Requirements, Deadline, Budget, Brand
-  Assets) or a fully custom one they build -> the client fills it out
-  **inside their authenticated portal** (`GET/POST /my/form-requests`,
-  `/form-requests/{id}/submit`) -> submitting the default template
-  auto-creates a `ProjectRequest` that **only admins can see and
-  accept/reject** (`/project-requests`) -> accepting creates a real
-  `Project`. Every step (form sent, submitted, request accepted/rejected)
-  plus any freeform messages between staff and the client are recorded on
-  one ordered per-client timeline (`ClientLogEntry`, `/clients/{id}/log`) -
-  a structured chat/CRM log, not just a comment thread. Covered by
-  `tests/test_bonus_features.py`: the full lifecycle end-to-end, a client
-  blocked from submitting another client's form, agency_members correctly
-  blocked from the project-request review queue, and the client log's
-  tenant isolation.
-- **Automations & notifications** - a real trigger matrix wired directly
-  into the exact code paths that cause each event (see
-  `app/notifications.py`): task assigned, task status changed (client
-  learns when a client-visible task is marked done), task priority changed
-  (client-visible only), new task/project created, a comment landing on a
-  task you're connected to (respecting the same client-visibility rule as
-  everything else), a file's approval status changing, an invite being
-  accepted, a client account being created, a form being sent/submitted, a
-  project request being reviewed, and a due-date reminder that runs on an
-  hourly background loop (not tied to any request) with a dedup flag so it
-  never double-sends. Admins are notified about everything happening in
-  their agency via a generic fan-out every trigger calls. Surfaced as an
-  in-app notification bell polling every few seconds. Tested for the same
-  tenant-isolation guarantee as everything else: the same person being
-  staff in two agencies never sees Agency A's notifications while in an
-  Agency B session.
+**Deliberately not implemented: custom task statuses per agency.** This
+would mean converting `Task.status` from a fixed enum to a per-agency
+configurable set, touching `tasks.py`, `dashboard.py`, `notifications.py`,
+`seed.py`, and multiple existing tests that all reference the enum
+directly - the single highest-risk change available in this codebase for
+the value it adds, so it was explicitly skipped rather than risk
+destabilizing an 82-test suite for a "not everyone wants exactly To
+do/In progress/Review/Done" nicety.
 
 The Gantt/timeline view was left as discuss-only per the assignment's scope
 — a timeline view would just be a read model over `tasks.due_date`/
@@ -294,19 +512,31 @@ docker-compose.yml # Postgres only - backend/frontend still run natively
 docker/init-db.sql # auto-creates the agencydesk_test database on first boot
 backend/
   app/
-    models.py       # schema — see composite FK isolation strategy, documented inline
-    auth.py         # password hashing, JWT (login token vs scoped session token)
-    deps.py         # SessionContext — the one place tenant/role context is derived
-    access.py       # shared task-visibility gate reused by comments/files/time
-    routers/        # one file per resource
-  alembic/           # migrations
+    models.py             # schema — see composite FK isolation strategy, documented inline
+    auth.py                # password hashing, JWT (login/session/platform/mfa_pending token types)
+    deps.py                # SessionContext — tenant/role context, plus API-key auth alternate
+    access.py              # shared task-visibility gate + ensure_project_assignment
+    notifications.py       # the full trigger matrix, one function per event type
+    email_service.py       # SMTP with graceful "not configured" fallback
+    billing_service.py     # Stripe with graceful "not configured" fallback
+    slack_service.py       # Slack Incoming Webhook posting
+    webhook_service.py     # signed outgoing webhook delivery (Zapier/Make)
+    calendar_service.py    # Google Calendar OAuth scaffold
+    routers/                # one file per resource - signup, billing, platform,
+                            # project_templates, timer, recurring_tasks, standups,
+                            # slack_integration, webhooks, api_keys,
+                            # calendar_integration, account, and the original core
+  alembic/                 # migrations
   seed.py
+  make_superadmin.py        # the only way to grant platform superadmin - no API for it
   tests/
 frontend/
   src/
     api.js
     AuthContext.jsx
-    pages/
-    components/
+    pages/                  # Signup, ForgotPassword, ResetPassword, Billing,
+                            # PlatformAdmin, SecuritySettings, Templates,
+                            # Integrations, Terms, Privacy, plus the original core
+    components/             # TaskModal, ProjectAutomationsPanel, ClientLogPanel, etc.
 DESIGN.md
 ```
