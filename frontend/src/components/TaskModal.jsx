@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Paperclip, Clock, Send, X, Pencil, Check } from "lucide-react";
+import { Download, Paperclip, Clock, Send, X, Pencil, Check, Play, Square, Link2, GitBranch, Plus } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 
 const STATUSES = ["todo", "in_progress", "in_review", "done"];
 
-export default function TaskModal({ taskId, members = [], onClose }) {
+export default function TaskModal({ taskId, members = [], projectTasks = [], onClose }) {
   const { session } = useAuth();
   const [task, setTask] = useState(null);
   const [comments, setComments] = useState([]);
   const [files, setFiles] = useState([]);
   const [timeEntries, setTimeEntries] = useState([]);
+  const [subtasks, setSubtasks] = useState([]);
+  const [dependencies, setDependencies] = useState({ blocked_by: [], blocking: [] });
+  const [activeTimer, setActiveTimer] = useState(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState("");
 
   const [newComment, setNewComment] = useState("");
@@ -21,9 +25,13 @@ export default function TaskModal({ taskId, members = [], onClose }) {
   const [timeMinutes, setTimeMinutes] = useState("");
   const [timeNote, setTimeNote] = useState("");
   const [editingEntry, setEditingEntry] = useState(null);
+  const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
+  const [dependsOnId, setDependsOnId] = useState("");
+  const [timerBusy, setTimerBusy] = useState(false);
 
   const canWriteFully = session.role !== "client_user";
   const isClientViewer = session.role === "client_user";
+  const isAdmin = session.role === "agency_admin";
 
   function memberName(userId) {
     const m = members.find((m) => m.user_id === userId);
@@ -32,16 +40,22 @@ export default function TaskModal({ taskId, members = [], onClose }) {
 
   async function load(silent = false) {
     try {
-      const [t, c, f] = await Promise.all([
+      const [t, c, f, subs, deps] = await Promise.all([
         api.getTask(session.access_token, taskId),
         api.listComments(session.access_token, taskId),
         api.listFiles(session.access_token, taskId),
+        api.listSubtasks(session.access_token, taskId),
+        api.listDependencies(session.access_token, taskId),
       ]);
       setTask(t);
       setComments(c);
       setFiles(f);
+      setSubtasks(subs);
+      setDependencies(deps);
       if (canWriteFully) {
         setTimeEntries(await api.listTimeEntries(session.access_token, taskId));
+        const timer = await api.getActiveTimer(session.access_token);
+        setActiveTimer(timer && timer.task_id === taskId ? timer : null);
       }
     } catch (err) {
       if (!silent) setError(err.message);
@@ -53,6 +67,19 @@ export default function TaskModal({ taskId, members = [], onClose }) {
     const interval = setInterval(() => load(true), 4000);
     return () => clearInterval(interval);
   }, [taskId]);
+
+  useEffect(() => {
+    if (!activeTimer) { setElapsedSeconds(0); return; }
+    const tick = () => setElapsedSeconds(Math.floor((Date.now() - new Date(activeTimer.started_at).getTime()) / 1000));
+    tick();
+    const interval = setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [activeTimer]);
+
+  function formatElapsed(sec) {
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return `${h > 0 ? h + ":" : ""}${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
 
   async function changeStatus(status) {
     try { await api.updateTask(session.access_token, taskId, { status }); load(); }
@@ -119,10 +146,63 @@ export default function TaskModal({ taskId, members = [], onClose }) {
     } catch (err) { setError(err.message); }
   }
 
+  async function reviewEntry(entryId, approve) {
+    try {
+      if (approve) await api.approveTimeEntry(session.access_token, entryId);
+      else await api.rejectTimeEntry(session.access_token, entryId);
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function toggleTimer() {
+    setTimerBusy(true);
+    setError("");
+    try {
+      if (activeTimer) {
+        await api.stopTimer(session.access_token, activeTimer.id);
+        setActiveTimer(null);
+      } else {
+        const timer = await api.startTimer(session.access_token, taskId);
+        setActiveTimer(timer);
+      }
+      load();
+    } catch (err) { setError(err.message); }
+    finally { setTimerBusy(false); }
+  }
+
+  async function addSubtask(e) {
+    e.preventDefault();
+    if (!newSubtaskTitle.trim()) return;
+    try {
+      await api.createTask(session.access_token, task.project_id, { title: newSubtaskTitle, parent_task_id: taskId });
+      setNewSubtaskTitle("");
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function addDependency(e) {
+    e.preventDefault();
+    if (!dependsOnId) return;
+    try {
+      await api.createDependency(session.access_token, taskId, dependsOnId);
+      setDependsOnId("");
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function removeDependency(dependencyId) {
+    try {
+      await api.deleteDependency(session.access_token, taskId, dependencyId);
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
   function sideFor(authorIsClient) {
     if (isClientViewer) return authorIsClient ? "right" : "left";
     return authorIsClient ? "left" : "right";
   }
+
+  const otherProjectTasks = projectTasks.filter((t) => t.id !== taskId);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -141,6 +221,7 @@ export default function TaskModal({ taskId, members = [], onClose }) {
               <span className={`pill priority-${task.priority}`}>{task.priority}</span>
               {task.due_date && <span className="pill">Due {task.due_date}</span>}
               <span className="pill">{task.assignee_user_id ? memberName(task.assignee_user_id) : "Unassigned"}</span>
+              {task.parent_task_id && <span className="pill">Subtask</span>}
             </div>
 
             <div className="section-title">Status</div>
@@ -199,6 +280,58 @@ export default function TaskModal({ taskId, members = [], onClose }) {
               </>
             )}
 
+            {canWriteFully && (
+              <>
+                <div className="section-title"><GitBranch size={13} style={{ verticalAlign: -2 }} /> Dependencies</div>
+                {dependencies.blocked_by.length > 0 && (
+                  <div style={{ marginBottom: 8 }}>
+                    <div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>Blocked by:</div>
+                    {dependencies.blocked_by.map((d) => (
+                      <div key={d.dependency_id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, marginBottom: 4 }}>
+                        <span>{d.title} <span className={`pill status-${d.status}`} style={{ fontSize: 10 }}>{d.status.replace("_", " ")}</span></span>
+                        <button className="btn secondary" style={{ padding: "2px 6px" }} onClick={() => removeDependency(d.dependency_id)}><X size={11} /></button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {dependencies.blocking.length > 0 && (
+                  <div style={{ marginBottom: 8 }}>
+                    <div className="muted" style={{ fontSize: 11.5, marginBottom: 4 }}>Blocking:</div>
+                    {dependencies.blocking.map((d) => (
+                      <div key={d.dependency_id} style={{ fontSize: 13, marginBottom: 4 }}>
+                        {d.title} <span className={`pill status-${d.status}`} style={{ fontSize: 10 }}>{d.status.replace("_", " ")}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {otherProjectTasks.length > 0 && (
+                  <form onSubmit={addDependency} style={{ display: "flex", gap: 8 }}>
+                    <select value={dependsOnId} onChange={(e) => setDependsOnId(e.target.value)} style={{ flex: 1 }}>
+                      <option value="">This task depends on...</option>
+                      {otherProjectTasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+                    </select>
+                    <button className="btn secondary"><Link2 size={13} /> Add</button>
+                  </form>
+                )}
+              </>
+            )}
+
+            <div className="section-title">Subtasks</div>
+            {subtasks.map((s) => (
+              <div key={s.id} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                <span>{s.title}</span>
+                <span className={`pill status-${s.status}`} style={{ fontSize: 10 }}>{s.status.replace("_", " ")}</span>
+              </div>
+            ))}
+            {subtasks.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>No subtasks yet.</p>}
+            {canWriteFully && (
+              <form onSubmit={addSubtask} style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                <input value={newSubtaskTitle} onChange={(e) => setNewSubtaskTitle(e.target.value)} placeholder="Add a subtask..."
+                       style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
+                <button className="btn secondary"><Plus size={13} /></button>
+              </form>
+            )}
+
             <div className="section-title">Files</div>
             {files.map((f) => (
               <div key={f.id} className={`file-row ${f.visibility}`}>
@@ -233,8 +366,15 @@ export default function TaskModal({ taskId, members = [], onClose }) {
             {canWriteFully && (
               <>
                 <div className="section-title">Time logged</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+                  <button className={`btn ${activeTimer ? "danger" : ""}`} onClick={toggleTimer} disabled={timerBusy}>
+                    {activeTimer ? <Square size={13} /> : <Play size={13} />}
+                    {activeTimer ? ` Stop (${formatElapsed(elapsedSeconds)})` : " Start timer"}
+                  </button>
+                  {activeTimer && <span className="muted" style={{ fontSize: 12 }}>Timer running on this task</span>}
+                </div>
                 {timeEntries.map((t) => (
-                  <div key={t.id} className="muted" style={{ fontSize: 13, marginBottom: 6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div key={t.id} className="muted" style={{ fontSize: 13, marginBottom: 6, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                     {editingEntry?.id === t.id ? (
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flex: 1 }}>
                         <input type="number" min="1" value={editingEntry.duration_minutes}
@@ -251,10 +391,19 @@ export default function TaskModal({ taskId, members = [], onClose }) {
                           {(t.duration_minutes / 60).toFixed(1)}h — {t.note || "no note"} ({t.date})
                           {t.assignee_user_id_at_time && <> · assigned to {memberName(t.assignee_user_id_at_time)} at the time</>}
                           {t.edited_at && <em> (edited)</em>}
+                          {" "}<span className={`pill approval-${t.approval_status}`} style={{ fontSize: 10 }}>{t.approval_status}</span>
                         </span>
-                        <button className="btn secondary" style={{ padding: "3px 7px" }} onClick={() => setEditingEntry({ id: t.id, duration_minutes: t.duration_minutes, note: t.note })}>
-                          <Pencil size={11} />
-                        </button>
+                        <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                          {isAdmin && t.approval_status === "pending" && (
+                            <>
+                              <button className="btn" style={{ padding: "3px 7px" }} onClick={() => reviewEntry(t.id, true)}>Approve</button>
+                              <button className="btn secondary" style={{ padding: "3px 7px" }} onClick={() => reviewEntry(t.id, false)}>Reject</button>
+                            </>
+                          )}
+                          <button className="btn secondary" style={{ padding: "3px 7px" }} onClick={() => setEditingEntry({ id: t.id, duration_minutes: t.duration_minutes, note: t.note })}>
+                            <Pencil size={11} />
+                          </button>
+                        </div>
                       </>
                     )}
                   </div>

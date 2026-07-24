@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Plus, Users, UserMinus, MessageSquare } from "lucide-react";
+import { Plus, Users, UserMinus, MessageSquare, Repeat } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
 import TaskModal from "../components/TaskModal";
 import ClientLogPanel from "../components/ClientLogPanel";
+import ProjectAutomationsPanel from "../components/ProjectAutomationsPanel";
 
 const STATUSES = ["todo", "in_progress", "in_review", "done"];
 const STATUS_LABELS = { todo: "To do", in_progress: "In progress", in_review: "In review", done: "Done" };
@@ -25,6 +26,7 @@ export default function ProjectBoard() {
   const [form, setForm] = useState({ title: "", visibility: "internal", priority: "medium", due_date: "", assignee_user_id: "" });
   const [activeTaskId, setActiveTaskId] = useState(null);
   const [showMessageClient, setShowMessageClient] = useState(false);
+  const [showAutomations, setShowAutomations] = useState(false);
 
   const isAdmin = session.role === "agency_admin";
   const isStaff = session.role !== "client_user";
@@ -110,6 +112,7 @@ export default function ProjectBoard() {
         <div style={{ display: "flex", gap: 10 }}>
           {isAdmin && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}><Users size={15} /> Team</button>}
           {isStaff && <button className="btn secondary" onClick={() => setShowMessageClient(true)}><MessageSquare size={15} /> Message client</button>}
+          {isStaff && <button className="btn secondary" onClick={() => setShowAutomations(true)}><Repeat size={15} /> Automations</button>}
           {isStaff && <button className="btn" onClick={() => setShowNewTask((s) => !s)}><Plus size={15} /> New task</button>}
         </div>
       </div>
@@ -224,7 +227,7 @@ export default function ProjectBoard() {
       </div>
 
       {activeTaskId && (
-        <TaskModal taskId={activeTaskId} members={allMembers} onClose={() => { setActiveTaskId(null); load(); }} />
+        <TaskModal taskId={activeTaskId} members={allMembers} projectTasks={tasks} onClose={() => { setActiveTaskId(null); load(); }} />
       )}
       {showMessageClient && (
         <ClientLogPanel
@@ -232,6 +235,9 @@ export default function ProjectBoard() {
           initialProjectId={projectId}
           onClose={() => setShowMessageClient(false)}
         />
+      )}
+      {showAutomations && (
+        <ProjectAutomationsPanel projectId={projectId} members={allMembers} onClose={() => setShowAutomations(false)} />
       )}
     </Shell>
   );

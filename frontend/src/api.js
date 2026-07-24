@@ -155,4 +155,67 @@ export const api = {
   unsuspendAgency: (platformToken, agencyId) =>
     request(`/platform/agencies/${agencyId}/unsuspend`, { method: "POST", token: platformToken }),
   getPlatformStats: (platformToken) => request("/platform/stats", { token: platformToken }),
+
+  // ---- subtasks & dependencies ----
+  listSubtasks: (token, taskId) => request(`/tasks/${taskId}/subtasks`, { token }),
+  listDependencies: (token, taskId) => request(`/tasks/${taskId}/dependencies`, { token }),
+  createDependency: (token, taskId, dependsOnTaskId) =>
+    request(`/tasks/${taskId}/dependencies`, { method: "POST", token, body: { depends_on_task_id: dependsOnTaskId } }),
+  deleteDependency: (token, taskId, dependencyId) =>
+    request(`/tasks/${taskId}/dependencies/${dependencyId}`, { method: "DELETE", token }),
+
+  // ---- project templates ----
+  listTemplates: (token) => request("/project-templates", { token }),
+  createTemplate: (token, body) => request("/project-templates", { method: "POST", token, body }),
+  getTemplate: (token, id) => request(`/project-templates/${id}`, { token }),
+  deleteTemplate: (token, id) => request(`/project-templates/${id}`, { method: "DELETE", token }),
+  instantiateTemplate: (token, id, clientId, name) =>
+    request(`/project-templates/${id}/instantiate`, { method: "POST", token, body: { client_id: clientId, name } }),
+
+  // ---- timer ----
+  getActiveTimer: (token) => request("/timer/active", { token }),
+  startTimer: (token, taskId) => request(`/tasks/${taskId}/timer/start`, { method: "POST", token }),
+  stopTimer: (token, timerId) => request(`/timer/${timerId}/stop`, { method: "POST", token }),
+
+  // ---- time entry approval ----
+  approveTimeEntry: (token, entryId) => request(`/time-entries/${entryId}/approve`, { method: "PATCH", token }),
+  rejectTimeEntry: (token, entryId) => request(`/time-entries/${entryId}/reject`, { method: "PATCH", token }),
+
+  // ---- recurring tasks ----
+  listRecurringTasks: (token) => request("/recurring-tasks", { token }),
+  createRecurringTask: (token, body) => request("/recurring-tasks", { method: "POST", token, body }),
+  toggleRecurringTask: (token, id, isActive) =>
+    request(`/recurring-tasks/${id}?is_active=${isActive}`, { method: "PATCH", token }),
+  deleteRecurringTask: (token, id) => request(`/recurring-tasks/${id}`, { method: "DELETE", token }),
+
+  // ---- Slack ----
+  getSlackStatus: (token) => request("/integrations/slack", { token }),
+  setSlackWebhook: (token, webhookUrl) =>
+    request("/integrations/slack", { method: "PUT", token, body: { webhook_url: webhookUrl } }),
+  sendSlackTest: (token) => request("/integrations/slack/test", { method: "POST", token }),
+  disconnectSlack: (token) => request("/integrations/slack", { method: "DELETE", token }),
+
+  // ---- webhooks ----
+  listWebhookEventTypes: (token) => request("/webhooks/event-types", { token }),
+  listWebhooks: (token) => request("/webhooks", { token }),
+  createWebhook: (token, url, eventTypes) =>
+    request("/webhooks", { method: "POST", token, body: { url, event_types: eventTypes } }),
+  updateWebhook: (token, id, body) => request(`/webhooks/${id}`, { method: "PATCH", token, body }),
+  deleteWebhook: (token, id) => request(`/webhooks/${id}`, { method: "DELETE", token }),
+
+  // ---- API keys ----
+  listApiKeys: (token) => request("/api-keys", { token }),
+  createApiKey: (token, name) => request("/api-keys", { method: "POST", token, body: { name } }),
+  revokeApiKey: (token, id) => request(`/api-keys/${id}`, { method: "DELETE", token }),
+
+  // ---- Calendar ----
+  getCalendarStatus: (token) => request("/integrations/calendar/status", { token }),
+  connectCalendar: (token) => request("/integrations/calendar/connect", { token }),
+  disconnectCalendar: (token) => request("/integrations/calendar", { method: "DELETE", token }),
+
+  // ---- Standups ----
+  listStandups: (token, projectId) => request(`/projects/${projectId}/standups`, { token }),
+  createStandup: (token, projectId, body) => request(`/projects/${projectId}/standups`, { method: "POST", token, body }),
+  toggleStandup: (token, id, isActive) => request(`/standups/${id}?is_active=${isActive}`, { method: "PATCH", token }),
+  deleteStandup: (token, id) => request(`/standups/${id}`, { method: "DELETE", token }),
 };

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Plus, FolderKanban, ClipboardList, MessageSquare } from "lucide-react";
+import { useNavigate, Link } from "react-router-dom";
+import { Plus, FolderKanban, ClipboardList, MessageSquare, LayoutTemplate } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -11,6 +11,7 @@ export default function ProjectsList() {
   const { session } = useAuth();
   const [projects, setProjects] = useState(null);
   const [clients, setClients] = useState([]);
+  const [templates, setTemplates] = useState([]);
   const [pendingForms, setPendingForms] = useState([]);
   const [activeFormRequest, setActiveFormRequest] = useState(null);
   const [showLog, setShowLog] = useState(false);
@@ -20,6 +21,7 @@ export default function ProjectsList() {
   const [showNew, setShowNew] = useState(false);
   const [name, setName] = useState("");
   const [clientId, setClientId] = useState("");
+  const [templateId, setTemplateId] = useState("");
   const navigate = useNavigate();
 
   async function load(silent = false) {
@@ -28,6 +30,7 @@ export default function ProjectsList() {
       setProjects(p);
       if (session.role !== "client_user") {
         setClients(await api.listClients(session.access_token));
+        setTemplates(await api.listTemplates(session.access_token));
       } else {
         setPendingForms(await api.listMyFormRequests(session.access_token));
       }
@@ -45,9 +48,13 @@ export default function ProjectsList() {
   async function createProject(e) {
     e.preventDefault();
     try {
-      await api.createProject(session.access_token, { name, client_id: clientId });
+      if (templateId) {
+        await api.instantiateTemplate(session.access_token, templateId, clientId, name);
+      } else {
+        await api.createProject(session.access_token, { name, client_id: clientId });
+      }
       setShowNew(false);
-      setName("");
+      setName(""); setTemplateId("");
       load();
     } catch (err) {
       setError(err.message);
@@ -64,7 +71,10 @@ export default function ProjectsList() {
           </p>
         </div>
         {session.role !== "client_user" && (
-          <button className="btn" onClick={() => setShowNew((s) => !s)}><Plus size={15} /> New project</button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Link to="/templates" className="btn secondary"><LayoutTemplate size={15} /> Templates</Link>
+            <button className="btn" onClick={() => setShowNew((s) => !s)}><Plus size={15} /> New project</button>
+          </div>
         )}
         {session.role === "client_user" && (
           <button className="btn secondary" onClick={() => setShowLog(true)}>Message the agency</button>
@@ -104,6 +114,15 @@ export default function ProjectsList() {
               {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </div>
+          {templates.length > 0 && (
+            <div className="field">
+              <label>Start from a template (optional)</label>
+              <select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+                <option value="">Blank project</option>
+                {templates.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.task_count} tasks)</option>)}
+              </select>
+            </div>
+          )}
           <button className="btn">Create project</button>
         </form>
       )}

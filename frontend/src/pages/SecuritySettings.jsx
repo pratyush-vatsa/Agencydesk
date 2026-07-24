@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { ShieldCheck, ShieldOff } from "lucide-react";
+import { ShieldCheck, ShieldOff, CalendarDays } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -13,6 +13,31 @@ export default function SecuritySettings() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [calendarStatus, setCalendarStatus] = useState(null);
+
+  useEffect(() => {
+    api.getCalendarStatus(session.access_token).then(setCalendarStatus).catch(() => {});
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("calendar") === "connected") setNotice("Google Calendar connected.");
+    if (params.get("calendar") === "error") setError("Couldn't connect Google Calendar - please try again.");
+  }, []);
+
+  async function connectCalendar() {
+    setError("");
+    try {
+      const res = await api.connectCalendar(session.access_token);
+      window.location.href = res.authorize_url;
+    } catch (err) {
+      setError(err.message.toLowerCase().includes("not configured")
+        ? "Google Calendar isn't configured on this deployment yet - the operator needs to set GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET."
+        : err.message);
+    }
+  }
+
+  async function disconnectCalendar() {
+    await api.disconnectCalendar(session.access_token);
+    setCalendarStatus({ ...calendarStatus, connected: false });
+  }
 
   async function startSetup() {
     setError(""); setNotice("");
@@ -115,6 +140,31 @@ export default function SecuritySettings() {
           </form>
         )}
       </div>
+
+      <div className="card" style={{ maxWidth: 480, marginTop: 20 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+          <CalendarDays size={20} color="var(--teal)" />
+          <div>
+            <div style={{ fontWeight: 600 }}>Google Calendar</div>
+            <p className="muted" style={{ marginTop: 2 }}>Sync task due dates and get real Meet links for project standups.</p>
+          </div>
+        </div>
+        {calendarStatus?.connected ? (
+          <>
+            <p className="muted" style={{ marginBottom: 12 }}>Connected ({calendarStatus.provider}).</p>
+            <button className="btn danger" onClick={disconnectCalendar}>Disconnect</button>
+          </>
+        ) : (
+          <button className="btn" onClick={connectCalendar}>Connect Google Calendar</button>
+        )}
+        {calendarStatus && !calendarStatus.configured_on_server && !calendarStatus.connected && (
+          <p className="muted" style={{ fontSize: 11.5, marginTop: 10 }}>
+            Not configured on this deployment yet - the operator needs to set GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET
+            (see backend/.env.example). Task due dates and standups still work via in-app notifications either way.
+          </p>
+        )}
+      </div>
     </Shell>
+
   );
 }

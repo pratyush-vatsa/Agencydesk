@@ -16,6 +16,8 @@ import Billing from "./pages/Billing";
 import SecuritySettings from "./pages/SecuritySettings";
 import Terms from "./pages/Terms";
 import Privacy from "./pages/Privacy";
+import Templates from "./pages/Templates";
+import Integrations from "./pages/Integrations";
 
 function RequireSession({ children }) {
   const { session } = useAuth();
@@ -42,6 +44,8 @@ function AppRoutes() {
       <Route path="/platform" element={<PlatformAdmin />} />
       <Route path="/terms" element={<Terms />} />
       <Route path="/privacy" element={<Privacy />} />
+      <Route path="/templates" element={<RequireSession><Templates /></RequireSession>} />
+      <Route path="/integrations" element={<RequireSession><Integrations /></RequireSession>} />
     </Routes>
   );
 }
