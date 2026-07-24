@@ -338,9 +338,11 @@ correctly - you just can't run a real checkout until the above is set up.
 
 ### Account export / deletion
 
-Available to any signed-in user (not just admins) via the API right now
-(`GET /account/export`, `POST /account/delete`) - export returns everything
-you've personally authored as JSON; deletion scrubs your name/email/
+Available to any signed-in user (not just admins), from the Security
+settings page - "Export my data" downloads a JSON file of everything
+you've personally authored (comments, logged time, uploaded files); the
+Delete account section requires re-entering your password plus typing
+"DELETE" to confirm (this can't be undone), then scrubs your name/email/
 password and permanently blocks future login, without breaking historical
 comments/time entries other people can still see (they show as authored by
 "Deleted User" instead).

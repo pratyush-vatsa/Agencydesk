@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
-import { ShieldCheck, ShieldOff, CalendarDays } from "lucide-react";
+import { ShieldCheck, ShieldOff, CalendarDays, Download, Trash2, AlertTriangle } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
 
 export default function SecuritySettings() {
-  const { session } = useAuth();
+  const { session, logout } = useAuth();
+  const navigate = useNavigate();
   const [setupData, setSetupData] = useState(null);
   const [code, setCode] = useState("");
   const [enabled, setEnabled] = useState(null);
@@ -14,6 +16,11 @@ export default function SecuritySettings() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [calendarStatus, setCalendarStatus] = useState(null);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   useEffect(() => {
     api.getCalendarStatus(session.access_token).then(setCalendarStatus).catch(() => {});
@@ -37,6 +44,41 @@ export default function SecuritySettings() {
   async function disconnectCalendar() {
     await api.disconnectCalendar(session.access_token);
     setCalendarStatus({ ...calendarStatus, connected: false });
+  }
+
+  async function exportData() {
+    setError("");
+    setExportBusy(true);
+    try {
+      const data = await api.exportMyData(session.access_token);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `agencydesk-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
+  async function deleteAccount(e) {
+    e.preventDefault();
+    setError("");
+    setDeleteBusy(true);
+    try {
+      await api.deleteMyAccount(session.access_token, deletePassword);
+      logout();
+      navigate("/login");
+    } catch (err) {
+      setError(err.message);
+      setDeleteBusy(false);
+    }
   }
 
   async function startSetup() {
@@ -162,6 +204,62 @@ export default function SecuritySettings() {
             Not configured on this deployment yet - the operator needs to set GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET
             (see backend/.env.example). Task due dates and standups still work via in-app notifications either way.
           </p>
+        )}
+      </div>
+
+      <div className="card" style={{ maxWidth: 480, marginTop: 20 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+          <Download size={20} color="var(--teal)" />
+          <div>
+            <div style={{ fontWeight: 600 }}>Your data</div>
+            <p className="muted" style={{ marginTop: 2 }}>Download everything you've personally authored - comments, logged time, and uploaded files.</p>
+          </div>
+        </div>
+        <button className="btn secondary" onClick={exportData} disabled={exportBusy}>
+          <Download size={13} /> {exportBusy ? "Preparing..." : "Export my data"}
+        </button>
+      </div>
+
+      <div className="card" style={{ maxWidth: 480, marginTop: 20, borderColor: "var(--danger)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+          <AlertTriangle size={20} color="var(--danger)" />
+          <div>
+            <div style={{ fontWeight: 600 }}>Delete account</div>
+            <p className="muted" style={{ marginTop: 2 }}>Permanently scrubs your name, email, and password. This can't be undone.</p>
+          </div>
+        </div>
+
+        {!showDeleteConfirm ? (
+          <button className="btn danger" onClick={() => setShowDeleteConfirm(true)}>
+            <Trash2 size={13} /> Delete my account
+          </button>
+        ) : (
+          <form onSubmit={deleteAccount}>
+            <p className="muted" style={{ fontSize: 12.5, marginBottom: 14 }}>
+              Your login is permanently blocked immediately. Comments and time entries you've already
+              logged stay in place for your team's records, but will show as authored by "Deleted User"
+              instead of your name from now on.
+            </p>
+            <div className="field">
+              <label>Confirm your password</label>
+              <input type="password" required value={deletePassword}
+                     onChange={(e) => setDeletePassword(e.target.value)} autoFocus />
+            </div>
+            <div className="field">
+              <label>Type DELETE to confirm</label>
+              <input required value={deleteConfirmText} onChange={(e) => setDeleteConfirmText(e.target.value)}
+                     placeholder="DELETE" />
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="btn danger" disabled={deleteBusy || deleteConfirmText !== "DELETE"}>
+                {deleteBusy ? "Deleting..." : "Permanently delete my account"}
+              </button>
+              <button type="button" className="btn secondary"
+                      onClick={() => { setShowDeleteConfirm(false); setDeletePassword(""); setDeleteConfirmText(""); }}>
+                Cancel
+              </button>
+            </div>
+          </form>
         )}
       </div>
     </Shell>
