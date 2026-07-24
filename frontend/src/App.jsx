@@ -11,6 +11,9 @@ import ClientsAndInvites from "./pages/ClientsAndInvites";
 import Team from "./pages/Team";
 import IntakeForms from "./pages/IntakeForms";
 import TeamChat from "./pages/TeamChat";
+import PlatformAdmin from "./pages/PlatformAdmin";
+import Billing from "./pages/Billing";
+import SecuritySettings from "./pages/SecuritySettings";
 
 function RequireSession({ children }) {
   const { session } = useAuth();
@@ -32,6 +35,9 @@ function AppRoutes() {
       <Route path="/team" element={<RequireSession><Team /></RequireSession>} />
       <Route path="/intake-forms" element={<RequireSession><IntakeForms /></RequireSession>} />
       <Route path="/team-chat" element={<RequireSession><TeamChat /></RequireSession>} />
+      <Route path="/billing" element={<RequireSession><Billing /></RequireSession>} />
+      <Route path="/security" element={<RequireSession><SecuritySettings /></RequireSession>} />
+      <Route path="/platform" element={<PlatformAdmin />} />
     </Routes>
   );
 }

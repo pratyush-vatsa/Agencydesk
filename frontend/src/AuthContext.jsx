@@ -10,15 +10,13 @@ export function AuthProvider({ children }) {
     const raw = sessionStorage.getItem("agencydesk_session");
     return raw ? JSON.parse(raw) : null;
   });
+  const [platformToken, setPlatformToken] = useState(() => sessionStorage.getItem("agencydesk_platform_token"));
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
   const login = useCallback(async (email, password) => {
     const res = await api.login(email, password);
     if (res.mfa_required) {
-      // Password was correct, but this account has 2FA on - hand back the
-      // challenge instead of a real identity. No context/login state is
-      // set yet; that only happens once verify2FA succeeds.
       return { mfaRequired: true, mfaToken: res.mfa_token };
     }
     setLoginToken(res.login_token);
@@ -50,21 +48,28 @@ export function AuthProvider({ children }) {
     setSession(s);
   }, [loginToken]);
 
+  const enterPlatform = useCallback(async (tokenOverride) => {
+    const tokenToUse = tokenOverride || loginToken;
+    const res = await api.createPlatformSession(tokenToUse);
+    sessionStorage.setItem("agencydesk_platform_token", res.platform_token);
+    setPlatformToken(res.platform_token);
+    return res.platform_token;
+  }, [loginToken]);
+
+  const exitPlatform = useCallback(() => {
+    sessionStorage.removeItem("agencydesk_platform_token");
+    setPlatformToken(null);
+  }, []);
+
   const logout = useCallback(() => {
     sessionStorage.removeItem("agencydesk_session");
+    sessionStorage.removeItem("agencydesk_platform_token");
     setSession(null);
+    setPlatformToken(null);
     setLoginToken(null);
     setContexts([]);
   }, []);
 
-  // A session token bakes in the role/status at the moment it's issued -
-  // if an admin promotes/demotes someone, or puts them on standby/removes
-  // them, that change sits inert in the browser until a fresh token comes
-  // in. Rather than making everyone log out and back in for a role change
-  // to "take", quietly refresh the token in the background: same session,
-  // just re-verified against the current membership row. If access has
-  // actually been revoked (fully removed), the backend returns 401 and we
-  // log the person out cleanly instead of leaving them on a dead session.
   useEffect(() => {
     const interval = setInterval(async () => {
       const current = sessionRef.current;
@@ -83,7 +88,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthCtx.Provider value={{ loginToken, contexts, session, login, completeMfaLogin, loginWithToken, selectContext, logout }}>
+    <AuthCtx.Provider value={{
+      loginToken, contexts, session, platformToken,
+      login, completeMfaLogin, loginWithToken, selectContext, logout,
+      enterPlatform, exitPlatform,
+    }}>
       {children}
     </AuthCtx.Provider>
   );

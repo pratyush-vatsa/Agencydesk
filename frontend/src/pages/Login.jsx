@@ -5,7 +5,7 @@ import { useAuth } from "../AuthContext";
 import AuthBrandPanel from "../components/AuthBrandPanel";
 
 export default function Login() {
-  const { login, completeMfaLogin, selectContext } = useAuth();
+  const { login, completeMfaLogin, selectContext, enterPlatform } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -20,7 +20,12 @@ export default function Login() {
 
   function afterIdentity(contexts, loginToken) {
     if (contexts.length === 0) {
-      setError("This account has no active access anywhere. Ask an admin for an invite.");
+      // No agency/client access at all - this might still be a platform
+      // superadmin account with no agency membership of its own. Try that
+      // before concluding the account genuinely has nowhere to go.
+      enterPlatform(loginToken)
+        .then(() => navigate("/platform"))
+        .catch(() => setError("This account has no active access anywhere. Ask an admin for an invite."));
     } else if (contexts.length === 1) {
       selectContext(contexts[0], loginToken).then(() => navigate("/"));
     } else {
