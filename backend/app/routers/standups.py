@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
@@ -16,7 +17,22 @@ class StandupCreate(BaseModel):
     frequency: str
     time_of_day: str
     day_of_week: int | None = None
-    meeting_link: str
+    meeting_link: str | None = None
+
+
+def _generate_persistent_meeting_link(agency_id: str, project_id: str) -> str:
+    """
+    A real, working meeting link with zero external configuration and zero
+    manual entry - the actual reported complaint ('what's the point of a
+    daily standup if I have to create a link every time'). Jitsi Meet
+    rooms need no API key or account: visiting the URL creates the room on
+    the spot, and anyone with the link can join. The room name is derived
+    deterministically from (agency, project) - not randomly - so every
+    occurrence of THIS project's standup reuses the exact same persistent
+    room every time, rather than a fresh one each time it fires.
+    """
+    room_seed = hashlib.sha256(f"{agency_id}:{project_id}:standup".encode()).hexdigest()[:16]
+    return f"https://meet.jit.si/AgencyDesk-{room_seed}"
 
 
 def _first_run_at(frequency: str, time_of_day: str, day_of_week: int | None) -> datetime:
@@ -65,17 +81,22 @@ def create_standup(project_id: str, body: StandupCreate, session: SessionContext
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "frequency must be daily or weekly")
     if body.frequency == "weekly" and body.day_of_week is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "day_of_week required for weekly standups")
-    if not body.meeting_link or not body.meeting_link.strip():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "meeting_link is required")
 
     project = db.query(models.Project).filter(models.Project.id == project_id,
                                                 models.Project.agency_id == session.agency_id).first()
     if not project:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
 
+    # A real, working meeting link every time - auto-generated and reused
+    # for every occurrence of this project's standup, unless someone
+    # deliberately wants to use their own (Zoom, a real Google Meet link
+    # if Calendar is connected, etc.) instead.
+    meeting_link = body.meeting_link.strip() if body.meeting_link and body.meeting_link.strip() else \
+        _generate_persistent_meeting_link(session.agency_id, project_id)
+
     standup = models.ProjectStandup(
         agency_id=session.agency_id, project_id=project_id, frequency=body.frequency,
-        time_of_day=body.time_of_day, day_of_week=body.day_of_week, meeting_link=body.meeting_link,
+        time_of_day=body.time_of_day, day_of_week=body.day_of_week, meeting_link=meeting_link,
         organizer_user_id=session.user_id,
         next_run_at=_first_run_at(body.frequency, body.time_of_day, body.day_of_week),
     )

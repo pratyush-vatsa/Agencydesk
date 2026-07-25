@@ -62,13 +62,12 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
 
   async function createStandup(e) {
     e.preventDefault();
-    if (!sLink.trim()) { setError("A meeting link is required to schedule a standup."); return; }
     setError("");
     try {
       await api.createStandup(session.access_token, projectId, {
         frequency: sFrequency, time_of_day: sTime,
         day_of_week: sFrequency === "weekly" ? Number(sDayOfWeek) : null,
-        meeting_link: sLink,
+        meeting_link: sLink.trim() || null,
       });
       setSLink("");
       load();
@@ -168,7 +167,7 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
             <input type="time" value={sTime} onChange={(e) => setSTime(e.target.value)} />
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <input required placeholder="Meeting link (Meet/Zoom) - required" value={sLink}
+            <input placeholder="Meeting link (optional - a real one is auto-created if left blank)" value={sLink}
                    onChange={(e) => setSLink(e.target.value)} style={{ flex: 1 }} />
             <button className="btn secondary"><Plus size={13} /> Add</button>
           </div>

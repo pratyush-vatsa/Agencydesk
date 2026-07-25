@@ -1109,6 +1109,66 @@ def test_calendar_not_configured_by_default():
     assert r.status_code == 501
 
 
+def test_standup_auto_generates_a_real_meeting_link_when_none_provided():
+    """The exact reported complaint: 'what's the point of a daily standup
+    if I have to create a link every time.' No meeting_link provided at
+    all - a real, working link should be generated automatically."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@autolinktest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@autolinktest.dev", agency)
+
+    r = client.post(f"/projects/{project}/standups", json={"frequency": "daily", "time_of_day": "09:00"},
+                     headers=auth_headers(token))
+    assert r.status_code == 200
+
+    r = client.get(f"/projects/{project}/standups", headers=auth_headers(token))
+    link = r.json()[0]["meeting_link"]
+    assert link.startswith("https://meet.jit.si/")
+
+
+def test_standup_meeting_link_is_persistent_across_the_same_project():
+    """'Reusing a persistent meeting room' - the SAME project's standup
+    should always generate the SAME room, not a fresh random one every
+    time, so joining "today's" standup link still works for tomorrow's."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@persistlinktest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@persistlinktest.dev", agency)
+
+    r1 = client.post(f"/projects/{project}/standups", json={"frequency": "daily", "time_of_day": "09:00"},
+                      headers=auth_headers(token))
+    link1 = client.get(f"/projects/{project}/standups", headers=auth_headers(token)).json()[0]["meeting_link"]
+    client.delete(f"/standups/{r1.json()['id']}", headers=auth_headers(token))
+
+    r2 = client.post(f"/projects/{project}/standups", json={"frequency": "weekly", "time_of_day": "10:00",
+                                                              "day_of_week": 2}, headers=auth_headers(token))
+    link2 = client.get(f"/projects/{project}/standups", headers=auth_headers(token)).json()[0]["meeting_link"]
+
+    assert link1 == link2
+
+
+def test_standup_still_accepts_a_manually_provided_meeting_link():
+    agency = make_agency("Agency")
+    admin = make_user("admin@manuallinktest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@manuallinktest.dev", agency)
+
+    r = client.post(f"/projects/{project}/standups",
+                     json={"frequency": "daily", "time_of_day": "09:00",
+                           "meeting_link": "https://zoom.us/my-custom-room"},
+                     headers=auth_headers(token))
+    assert r.status_code == 200
+    link = client.get(f"/projects/{project}/standups", headers=auth_headers(token)).json()[0]["meeting_link"]
+    assert link == "https://zoom.us/my-custom-room"
+
+
 def test_create_standup_computes_next_run_at():
     agency = make_agency("Agency")
     admin = make_user("admin@standuptest.dev")
