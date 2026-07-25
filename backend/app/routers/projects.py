@@ -7,7 +7,7 @@ from ..deps import get_session, require_agency_staff, require_agency_admin, Sess
 from ..access import ensure_project_assignment
 from ..notifications import (
     notify_project_created, notify_project_member_assigned, notify_member_put_on_standby,
-    notify_project_due_date_changed,
+    notify_project_due_date_changed, notify_task_due_date_changed,
 )
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -93,9 +93,18 @@ def update_project(project_id: str, body: schemas.ProjectUpdate,
     the project level) - so when the expected due date changes, the client
     needs to actually be told, not just see a silently-updated number next
     time they happen to look.
+
+    Moving the project's OWN start date also shifts every task's start/due
+    date by the same number of days - a project that slips a week should
+    slip its whole schedule with it, not leave every task's dates pointing
+    at the old timeline. Any resulting change to a client-visible task's
+    due date reuses the same per-task notification a manual edit would
+    trigger, so the client hears about it exactly once, through the
+    existing channel, not a separate bulk announcement.
     """
     project = _get_project_or_404(db, session, project_id)
     previous_due_date = project.due_date
+    previous_start_date = project.start_date
 
     data = body.model_dump(exclude_unset=True)
     for k, v in data.items():
@@ -106,6 +115,21 @@ def update_project(project_id: str, body: schemas.ProjectUpdate,
     if "due_date" in data and project.due_date != previous_due_date:
         notify_project_due_date_changed(db, agency_id=session.agency_id, project=project,
                                          actor_user_id=session.user_id, previous_due_date=previous_due_date)
+        db.commit()
+
+    if "start_date" in data and project.start_date != previous_start_date and previous_start_date and project.start_date:
+        delta = project.start_date - previous_start_date
+        tasks = db.query(models.Task).filter(models.Task.project_id == project.id,
+                                              models.Task.agency_id == session.agency_id).all()
+        for task in tasks:
+            previous_task_due = task.due_date
+            if task.start_date:
+                task.start_date = task.start_date + delta
+            if task.due_date:
+                task.due_date = task.due_date + delta
+            if task.due_date != previous_task_due:
+                notify_task_due_date_changed(db, agency_id=session.agency_id, task=task, project=project,
+                                              actor_user_id=session.user_id, previous_due_date=previous_task_due)
         db.commit()
 
     return _with_client_name(db, project)

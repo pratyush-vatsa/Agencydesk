@@ -25,8 +25,10 @@ export default function SecuritySettings() {
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   useEffect(() => {
-    api.getCalendarStatus(session.access_token).then(setCalendarStatus).catch(() => {});
-    api.getMyMembership(session.access_token).then(setMyMembership).catch(() => {});
+    if (session.role !== "client_user") {
+      api.getCalendarStatus(session.access_token).then(setCalendarStatus).catch(() => {});
+      api.getMyMembership(session.access_token).then(setMyMembership).catch(() => {});
+    }
     const params = new URLSearchParams(window.location.search);
     if (params.get("calendar") === "connected") setNotice("Google Calendar connected.");
     if (params.get("calendar") === "error") setError("Couldn't connect Google Calendar - please try again.");
@@ -201,29 +203,31 @@ export default function SecuritySettings() {
         </div>
       )}
 
-      <div className="card" style={{ maxWidth: 480, marginTop: 20 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
-          <CalendarDays size={20} color="var(--teal)" />
-          <div>
-            <div style={{ fontWeight: 600 }}>Google Calendar</div>
-            <p className="muted" style={{ marginTop: 2 }}>Sync task due dates and get real Meet links for project standups.</p>
+      {session.role !== "client_user" && (
+        <div className="card" style={{ maxWidth: 480, marginTop: 20 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+            <CalendarDays size={20} color="var(--teal)" />
+            <div>
+              <div style={{ fontWeight: 600 }}>Google Calendar</div>
+              <p className="muted" style={{ marginTop: 2 }}>Sync task due dates and get real Meet links for project standups.</p>
+            </div>
           </div>
+          {calendarStatus?.connected ? (
+            <>
+              <p className="muted" style={{ marginBottom: 12 }}>Connected ({calendarStatus.provider}).</p>
+              <button className="btn danger" onClick={disconnectCalendar}>Disconnect</button>
+            </>
+          ) : (
+            <button className="btn" onClick={connectCalendar}>Connect Google Calendar</button>
+          )}
+          {calendarStatus && !calendarStatus.configured_on_server && !calendarStatus.connected && (
+            <p className="muted" style={{ fontSize: 11.5, marginTop: 10 }}>
+              Not configured on this deployment yet - the operator needs to set GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET
+              (see backend/.env.example). Task due dates and standups still work via in-app notifications either way.
+            </p>
+          )}
         </div>
-        {calendarStatus?.connected ? (
-          <>
-            <p className="muted" style={{ marginBottom: 12 }}>Connected ({calendarStatus.provider}).</p>
-            <button className="btn danger" onClick={disconnectCalendar}>Disconnect</button>
-          </>
-        ) : (
-          <button className="btn" onClick={connectCalendar}>Connect Google Calendar</button>
-        )}
-        {calendarStatus && !calendarStatus.configured_on_server && !calendarStatus.connected && (
-          <p className="muted" style={{ fontSize: 11.5, marginTop: 10 }}>
-            Not configured on this deployment yet - the operator needs to set GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET
-            (see backend/.env.example). Task due dates and standups still work via in-app notifications either way.
-          </p>
-        )}
-      </div>
+      )}
 
       <div className="card" style={{ maxWidth: 480, marginTop: 20 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>

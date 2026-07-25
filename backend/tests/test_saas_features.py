@@ -5,7 +5,8 @@ import pyotp
 
 from .conftest import (
     client, auth_headers, login_and_select,
-    make_agency, make_user, make_agency_membership, make_client_company, make_project, make_task, db,
+    make_agency, make_user, make_agency_membership, make_client_company, make_project, make_task,
+    make_client_membership, db,
 )
 from app import models
 
@@ -526,6 +527,27 @@ def test_export_returns_only_my_own_data():
     r = client.get("/account/export", headers=auth_headers(admin_token))
     assert r.status_code == 200
     assert r.json()["profile"]["email"] == "admin@exporttest.dev"
+
+
+def test_client_deleting_account_notifies_agency_staff():
+    agency = make_agency("Client Delete Notify Agency")
+    admin = make_user("admin@clientdeletetest.dev")
+    member = make_user("member@clientdeletetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency, "Deleting Client Co")
+    client_contact = make_user("contact@clientdeletetest.dev")
+    make_client_membership(client_contact, client_co, agency)
+
+    client_token = login_and_select("contact@clientdeletetest.dev", agency, kind="client", client_id=client_co)
+    r = client.post("/account/delete", json={"password": "password123"}, headers=auth_headers(client_token))
+    assert r.status_code == 200
+
+    admin_token = login_and_select("admin@clientdeletetest.dev", agency)
+    member_token = login_and_select("member@clientdeletetest.dev", agency)
+    for token in (admin_token, member_token):
+        notifs = client.get("/notifications", headers=auth_headers(token)).json()
+        assert any(n["type"] == "client_account_deleted" for n in notifs)
 
 
 def test_account_deletion_scrubs_pii_and_blocks_future_login():

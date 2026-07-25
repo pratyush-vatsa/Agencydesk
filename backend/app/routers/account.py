@@ -9,6 +9,7 @@ from .. import models
 from ..database import get_db
 from ..auth import verify_password
 from ..deps import get_session, SessionContext
+from ..notifications import notify_client_account_deleted
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -67,6 +68,21 @@ def delete_my_account(body: DeleteAccountRequest, session: SessionContext = Depe
     if not verify_password(body.password, user.hashed_password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect password")
 
+    # Capture what's needed for notifications BEFORE scrubbing the name -
+    # the whole point of scrubbing is that it happens after anyone who
+    # needs to know has already been told, using the real name.
+    client_memberships = (
+        db.query(models.ClientMembership)
+        .filter(models.ClientMembership.user_id == user.id,
+                models.ClientMembership.status == models.MembershipStatus.active)
+        .all()
+    )
+    affected_agencies = []
+    for m in client_memberships:
+        client_row = db.query(models.Client).get(m.client_id)
+        affected_agencies.append((m.agency_id, client_row.name if client_row else "a client"))
+    contact_name = user.name
+
     anonymous_email = f"deleted-{uuid.uuid4().hex[:12]}@deleted.agencydesk.local"
     user.name = "Deleted User"
     user.email = anonymous_email
@@ -81,4 +97,9 @@ def delete_my_account(body: DeleteAccountRequest, session: SessionContext = Depe
         m.status = models.MembershipStatus.removed
 
     db.commit()
+
+    for agency_id, client_name in affected_agencies:
+        notify_client_account_deleted(db, agency_id=agency_id, client_name=client_name, contact_name=contact_name)
+    db.commit()
+
     return {"status": "account deleted"}

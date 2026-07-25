@@ -67,6 +67,50 @@ def test_project_has_start_and_due_dates_visible_to_client():
     assert r.json()["due_date"] == "2026-03-01"
 
 
+def test_project_start_date_change_shifts_task_dates_and_notifies_client():
+    agency = make_agency("Agency")
+    admin = make_user("admin@cascadetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    client_contact = make_user("client@cascadetest.dev")
+    make_client_membership(client_contact, client_co, agency)
+    token = login_and_select("admin@cascadetest.dev", agency)
+
+    r = client.post("/projects", json={
+        "name": "Cascade Project", "client_id": client_co, "start_date": "2026-01-01",
+    }, headers=auth_headers(token))
+    project_id = r.json()["id"]
+
+    r = client.post(f"/projects/{project_id}/tasks", json={
+        "title": "Client visible task", "visibility": "client_visible",
+        "start_date": "2026-01-05", "due_date": "2026-01-10",
+    }, headers=auth_headers(token))
+    task_id = r.json()["id"]
+
+    client.post(f"/projects/{project_id}/tasks", json={
+        "title": "Internal task", "visibility": "internal",
+        "start_date": "2026-01-03", "due_date": "2026-01-08",
+    }, headers=auth_headers(token))
+
+    # Project slips 10 days.
+    r = client.patch(f"/projects/{project_id}", json={"start_date": "2026-01-11"}, headers=auth_headers(token))
+    assert r.status_code == 200
+
+    r = client.get(f"/projects/{project_id}/tasks", headers=auth_headers(token))
+    tasks_by_title = {t["title"]: t for t in r.json()}
+    assert tasks_by_title["Client visible task"]["start_date"] == "2026-01-15"
+    assert tasks_by_title["Client visible task"]["due_date"] == "2026-01-20"
+    assert tasks_by_title["Internal task"]["start_date"] == "2026-01-13"
+    assert tasks_by_title["Internal task"]["due_date"] == "2026-01-18"
+
+    # The client only hears about the client-visible task's date change.
+    client_token = login_and_select("client@cascadetest.dev", agency, kind="client", client_id=client_co)
+    notifs = client.get("/notifications", headers=auth_headers(client_token)).json()
+    due_date_notifs = [n for n in notifs if n["type"] == "task_due_date_changed"]
+    assert len(due_date_notifs) == 1
+    assert "Client visible task" in due_date_notifs[0]["title"]
+
+
 def test_changing_project_due_date_notifies_client_and_admin():
     agency = make_agency("Agency")
     admin = make_user("admin@duedatetest.dev")

@@ -75,11 +75,9 @@ export default function Shell({ children, accent = "teal" }) {
               </NavLink>
             </>
           )}
-          {session?.role !== "client_user" && (
-            <NavLink to="/security" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
-              <ShieldCheck size={16} /> Security
-            </NavLink>
-          )}
+          <NavLink to="/security" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
+            <ShieldCheck size={16} /> Security
+          </NavLink>
           {session?.is_superadmin && (
             <div className="navlink" onClick={goToPlatform} style={{ marginTop: 6, borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: 14 }}>
               <Landmark size={16} /> Platform Admin

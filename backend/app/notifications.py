@@ -426,6 +426,25 @@ def notify_project_deadline_approaching(db: Session, *, agency_id: str, project,
                 project_id=project.id, detail={"project": project.name, "days_left": days_left})
 
 
+def notify_client_account_deleted(db: Session, *, agency_id: str, client_name: str, contact_name: str):
+    """
+    Unlike most client-related notifications, this reaches EVERY active
+    staff member in the agency, not just admins - a client contact
+    disappearing is relevant to whoever was actually working with them,
+    not just something for an admin to triage.
+    """
+    staff_user_ids = {
+        r[0] for r in db.query(models.AgencyMembership.user_id)
+        .filter(models.AgencyMembership.agency_id == agency_id,
+                models.AgencyMembership.status != models.MembershipStatus.removed)
+        .all()
+    }
+    for uid in staff_user_ids:
+        _create(db, agency_id=agency_id, user_id=uid, type="client_account_deleted",
+                title=f"{contact_name} ({client_name}) deleted their account",
+                detail={"client": client_name, "contact": contact_name})
+
+
 # ---- client / team messaging ----
 
 def notify_client_message(db: Session, *, agency_id: str, client_id: str, sender_is_client: bool,
