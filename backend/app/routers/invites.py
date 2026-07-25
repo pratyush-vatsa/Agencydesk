@@ -131,6 +131,20 @@ def create_or_resend_invite(
     return _invite_created_response(invite, sent)
 
 
+@router.get("/preview/{token}")
+def preview_invite(token: str, db: Session = Depends(get_db)):
+    """
+    Deliberately unauthenticated (same as accepting the invite itself is) -
+    just enough for the acceptance form to know whether to show staff-
+    flavored or client-flavored copy and fields BEFORE the person submits
+    anything. Returns nothing beyond email/role - not agency internals.
+    """
+    invite = db.query(models.Invite).filter(models.Invite.token == token).first()
+    if not invite or invite.status != models.InviteStatus.pending:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invite not found or already used")
+    return {"email": invite.email, "role": invite.role.value}
+
+
 @router.post("/accept")
 def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_db)):
     invite = db.query(models.Invite).filter(models.Invite.token == body.token).first()
@@ -215,6 +229,7 @@ def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_d
         if not exists:
             db.add(models.ClientMembership(
                 user_id=user.id, client_id=invite.client_id, agency_id=invite.agency_id,
+                job_title=body.job_title, phone=body.phone,
             ))
         elif exists.status != models.MembershipStatus.active:
             # A prior membership for this exact client was deactivated -

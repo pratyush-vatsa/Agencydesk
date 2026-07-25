@@ -1,7 +1,7 @@
 """Domain-matched signup/invites, employee records, white-labeling, billing receipts."""
 from .conftest import (
     client, auth_headers, login_and_select,
-    make_agency, make_user, make_agency_membership, db,
+    make_agency, make_user, make_agency_membership, make_client_company, db,
 )
 from app import models
 
@@ -52,6 +52,54 @@ def test_staff_invite_must_match_agency_domain():
     r = client.post("/invites", json={"email": "rohan@axxelatwo.in", "role": "agency_member"},
                      headers=auth_headers(token))
     assert r.status_code == 200
+
+
+def test_invite_preview_lets_the_acceptance_form_know_the_role_before_submitting():
+    agency = make_agency("Preview Test Agency")
+    admin = make_user("admin@previewtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    token = login_and_select("admin@previewtest.dev", agency)
+
+    r = client.post("/invites", json={"email": "contact@previewtest.dev", "role": "client_user",
+                                        "client_id": client_co}, headers=auth_headers(token))
+    invite_token = r.json()["token"]
+
+    r = client.get(f"/invites/preview/{invite_token}")
+    assert r.status_code == 200
+    assert r.json() == {"email": "contact@previewtest.dev", "role": "client_user"}
+
+
+def test_invite_preview_404s_for_a_bogus_token():
+    r = client.get("/invites/preview/not-a-real-token")
+    assert r.status_code == 404
+
+
+def test_client_contact_details_captured_at_invite_acceptance():
+    """Item 22: clients get their own relevant fields (job title, phone)
+    captured at acceptance, distinct from the staff employee-record
+    fields which don't apply to someone who doesn't work at the agency."""
+    agency = make_agency("Client Details Agency")
+    admin = make_user("admin@clientdetailstest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    token = login_and_select("admin@clientdetailstest.dev", agency)
+
+    r = client.post("/invites", json={"email": "contact@clientdetailstest.dev", "role": "client_user",
+                                        "client_id": client_co}, headers=auth_headers(token))
+    invite_token = r.json()["token"]
+
+    client.post("/invites/accept", json={
+        "token": invite_token, "name": "Client Contact", "password": "password123",
+        "job_title": "Marketing Director", "phone": "555-0188",
+    })
+
+    d = db()
+    membership = d.query(models.ClientMembership).filter(
+        models.ClientMembership.client_id == client_co).first()
+    assert membership.job_title == "Marketing Director"
+    assert membership.phone == "555-0188"
+    d.close()
 
 
 def test_client_invite_is_not_domain_restricted():

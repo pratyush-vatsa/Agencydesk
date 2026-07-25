@@ -248,6 +248,13 @@ class ClientMembership(Base):
     status = Column(Enum(MembershipStatus), nullable=False, default=MembershipStatus.active)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    # Client-relevant contact details, collected at invite-acceptance -
+    # deliberately different from the staff employee-record fields
+    # (employee_id/department don't mean anything for someone who doesn't
+    # work at the agency).
+    job_title = Column(String, nullable=True)
+    phone = Column(String, nullable=True)
+
     __table_args__ = (
         ForeignKeyConstraint(["client_id", "agency_id"], ["clients.id", "clients.agency_id"]),
         UniqueConstraint("user_id", "client_id", name="uq_client_membership_user_client"),

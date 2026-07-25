@@ -1,8 +1,8 @@
-"""recurring tasks behave like real tasks
+"""client contact details, invite preview endpoint
 
-Revision ID: 7bb7d853dd41
+Revision ID: f68c9715d46d
 Revises: 
-Create Date: 2026-07-25 07:22:42.876902
+Create Date: 2026-07-25 18:37:06.992903
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '7bb7d853dd41'
+revision: str = 'f68c9715d46d'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -245,6 +245,8 @@ def upgrade() -> None:
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('status', sa.Enum('active', 'standby', 'removed', name='membershipstatus'), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.Column('job_title', sa.String(), nullable=True),
+    sa.Column('phone', sa.String(), nullable=True),
     sa.ForeignKeyConstraint(['client_id', 'agency_id'], ['clients.id', 'clients.agency_id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id'),

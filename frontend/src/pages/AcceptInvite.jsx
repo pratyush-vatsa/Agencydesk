@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { api } from "../api";
@@ -18,7 +18,14 @@ export default function AcceptInvite() {
   const [busy, setBusy] = useState(false);
   const [pendingContexts, setPendingContexts] = useState(null);
   const [pendingToken, setPendingToken] = useState(null);
+  const [invitePreview, setInvitePreview] = useState(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (token) api.previewInvite(token).then(setInvitePreview).catch(() => {});
+  }, [token]);
+
+  const isClientInvite = invitePreview?.role === "client_user";
 
   async function submit(e) {
     e.preventDefault();
@@ -102,13 +109,16 @@ export default function AcceptInvite() {
               </div>
 
               <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
-                If you're joining as agency staff, a couple of optional details for your team's records
-                (your employee ID and department will be assigned by your admin after your first login):
+                {isClientInvite
+                  ? "A couple of optional details so your agency contact knows who they're working with:"
+                  : "If you're joining as agency staff, a couple of optional details for your team's records " +
+                    "(your employee ID and department will be assigned by your admin after your first login):"}
               </p>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div className="field">
-                  <label>Job title (optional)</label>
-                  <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="e.g. Designer" />
+                  <label>{isClientInvite ? "Your role at your company (optional)" : "Job title (optional)"}</label>
+                  <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)}
+                         placeholder={isClientInvite ? "e.g. Marketing Director" : "e.g. Designer"} />
                 </div>
                 <div className="field">
                   <label>Phone (optional)</label>

@@ -45,6 +45,7 @@ export const api = {
   disable2FA: (token, code) => request("/auth/2fa/disable", { method: "POST", token, body: { code } }),
 
   acceptInvite: (body) => request("/invites/accept", { method: "POST", body }),
+  previewInvite: (token) => request(`/invites/preview/${token}`),
   listContexts: (loginToken) => request("/auth/contexts", { token: loginToken }),
   createInvite: (token, body) => request("/invites", { method: "POST", token, body }),
   listInvites: (token) => request("/invites", { token }),
