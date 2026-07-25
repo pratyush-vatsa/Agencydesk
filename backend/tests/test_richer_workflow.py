@@ -250,6 +250,39 @@ def test_task_with_no_due_date_on_blocker_imposes_no_gate():
     assert r.status_code == 200
 
 
+def test_deleting_a_task_with_a_timer_session_on_it_succeeds_and_notifies_assignee():
+    """The exact reported bug: TimerSession rows weren't being cleaned up
+    before deleting a task, which would hit a foreign-key violation for
+    any task that ever had a timer started on it - manifesting client-side
+    as a failed delete that silently didn't happen (the task would
+    reappear after a refresh)."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@timerdeltest.dev")
+    member = make_user("member@timerdeltest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    task = make_task(agency, project, title="Timed then deleted", assignee_user_id=member)
+    token = login_and_select("admin@timerdeltest.dev", agency)
+
+    r = client.post(f"/tasks/{task}/timer/start", headers=auth_headers(token))
+    timer_id = r.json()["id"]
+    client.post(f"/timer/{timer_id}/stop", headers=auth_headers(token))
+
+    r = client.delete(f"/tasks/{task}", headers=auth_headers(token))
+    assert r.status_code == 200
+
+    d = db()
+    assert d.query(models.Task).filter(models.Task.id == task).first() is None
+    assert d.query(models.TimerSession).filter(models.TimerSession.task_id == task).count() == 0
+    d.close()
+
+    member_token = login_and_select("member@timerdeltest.dev", agency)
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert any(n["type"] == "task_deleted" for n in notifs)
+
+
 def test_deleting_a_subtask():
     agency = make_agency("Agency")
     admin = make_user("admin@subtaskdeltest.dev")

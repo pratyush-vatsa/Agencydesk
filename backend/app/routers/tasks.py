@@ -9,7 +9,7 @@ from ..deps import get_session, require_agency_staff, SessionContext, assignable
 from ..access import get_task_or_404, ensure_project_assignment
 from ..notifications import (
     notify_task_assigned, notify_task_created, notify_task_status_changed, notify_task_priority_changed,
-    notify_task_due_date_changed,
+    notify_task_due_date_changed, notify_task_deleted,
 )
 from .projects import _get_project_or_404
 
@@ -301,8 +301,11 @@ def delete_task(task_id: str, session: SessionContext = Depends(require_agency_s
     mistake or no longer need, but this works for any task. Refuses to
     delete a task that still has subtasks of its own (delete/reassign those
     first, rather than silently orphaning them), and cleans up everything
-    that pointed at this task - comments, files, time entries, and any
-    dependency edges in either direction - so nothing is left dangling.
+    that pointed at this task - comments, files, time entries, timer
+    sessions, and any dependency edges in either direction - so nothing is
+    left dangling (a task with an old timer session on it previously hit a
+    foreign-key violation here, since TimerSession wasn't being cleaned up
+    at all - that's fixed below).
     """
     task = get_task_or_404(db, session, task_id)
 
@@ -311,12 +314,24 @@ def delete_task(task_id: str, session: SessionContext = Depends(require_agency_s
         raise HTTPException(status.HTTP_409_CONFLICT,
                              "This task still has subtasks - delete or move those first.")
 
+    task_title = task.title
+    assignee_user_id = task.assignee_user_id
+    project = db.query(models.Project).get(task.project_id)
+
     db.query(models.TaskDependency).filter(
         (models.TaskDependency.task_id == task_id) | (models.TaskDependency.depends_on_task_id == task_id)
     ).delete(synchronize_session=False)
+    db.query(models.TimerSession).filter(models.TimerSession.task_id == task_id).delete(synchronize_session=False)
     db.query(models.Comment).filter(models.Comment.task_id == task_id).delete(synchronize_session=False)
     db.query(models.FileAttachment).filter(models.FileAttachment.task_id == task_id).delete(synchronize_session=False)
     db.query(models.TimeEntry).filter(models.TimeEntry.task_id == task_id).delete(synchronize_session=False)
     db.delete(task)
     db.commit()
+
+    if assignee_user_id and assignee_user_id != session.user_id:
+        notify_task_deleted(db, agency_id=session.agency_id, task_title=task_title,
+                             assignee_user_id=assignee_user_id, project_id=project.id if project else None,
+                             actor_user_id=session.user_id)
+        db.commit()
+
     return {"status": "deleted"}

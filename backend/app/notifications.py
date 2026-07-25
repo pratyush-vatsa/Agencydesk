@@ -147,6 +147,17 @@ def notify_task_priority_changed(db: Session, *, agency_id: str, task, project, 
                     project_id=project.id, task_id=task.id, detail=detail)
 
 
+def notify_task_deleted(db: Session, *, agency_id: str, task_title: str, assignee_user_id: str,
+                         project_id: str | None, actor_user_id: str):
+    """The assignee gets told BEFORE the task itself is gone (called after
+    the delete commits, but with the title/project captured beforehand) -
+    same principle as every other deletion notification in this app."""
+    actor = _name(db, actor_user_id)
+    _create(db, agency_id=agency_id, user_id=assignee_user_id, type="task_deleted",
+            title=f"{actor} deleted \"{task_title}\", which was assigned to you",
+            project_id=project_id, detail={"actor": actor, "task": task_title})
+
+
 def notify_task_due_date_changed(db: Session, *, agency_id: str, task, project, actor_user_id: str,
                                   previous_due_date):
     actor = _name(db, actor_user_id)

@@ -19,7 +19,12 @@ const PADDING = 40;
 function layoutGraph(tasks, edges) {
   const dependsOn = {};
   const dependents = {};
-  tasks.forEach((t) => { dependsOn[t.id] = []; dependents[t.id] = []; });
+  const parentOf = {};
+  tasks.forEach((t) => {
+    dependsOn[t.id] = [];
+    dependents[t.id] = [];
+    if (t.parent_task_id) parentOf[t.id] = t.parent_task_id;
+  });
   edges.forEach((e) => {
     if (dependsOn[e.task_id]) dependsOn[e.task_id].push(e.depends_on_task_id);
     if (dependents[e.depends_on_task_id]) dependents[e.depends_on_task_id].push(e.task_id);
@@ -31,7 +36,14 @@ function layoutGraph(tasks, edges) {
     if (seen.has(id)) return 0;
     seen.add(id);
     const deps = dependsOn[id] || [];
-    const lvl = deps.length === 0 ? 0 : 1 + Math.max(...deps.map((d) => computeLevel(d, seen)));
+    const depLevel = deps.length === 0 ? 0 : 1 + Math.max(...deps.map((d) => computeLevel(d, seen)));
+    // A subtask always sits at least one column right of its parent,
+    // recursively - a subtask-of-a-subtask nests one further right again -
+    // in addition to whatever its own dependency chain would otherwise
+    // place it at, whichever pushes it further right wins.
+    const parentId = parentOf[id];
+    const parentLevel = parentId ? 1 + computeLevel(parentId, seen) : 0;
+    const lvl = Math.max(depLevel, parentLevel);
     level[id] = lvl;
     return lvl;
   }
@@ -105,9 +117,23 @@ export default function DependencyFlowchart({ projectId, onClose }) {
                 const x2 = to.x, y2 = to.y + BOX_H / 2;
                 const midX = (x1 + x2) / 2;
                 return (
-                  <path key={i}
+                  <path key={`dep-${i}`}
                         d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
                         fill="none" stroke="#94a3b8" strokeWidth="1.5" markerEnd="url(#arrowhead)" />
+                );
+              })}
+
+              {graph.tasks.filter((t) => t.parent_task_id).map((t) => {
+                const from = layout.positions[t.parent_task_id];
+                const to = layout.positions[t.id];
+                if (!from || !to) return null;
+                const x1 = from.x + BOX_W, y1 = from.y + BOX_H / 2;
+                const x2 = to.x, y2 = to.y + BOX_H / 2;
+                const midX = (x1 + x2) / 2;
+                return (
+                  <path key={`subtask-${t.id}`}
+                        d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
+                        fill="none" stroke="#c4b5fd" strokeWidth="2" strokeDasharray="4 3" />
                 );
               })}
 
@@ -141,7 +167,8 @@ export default function DependencyFlowchart({ projectId, onClose }) {
           ))}
         </div>
         <p className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>
-          Arrows point from a task to whatever depends on it - left to right is the order things unblock.
+          Solid arrows point from a task to whatever depends on it. Dashed purple lines connect a subtask
+          to its parent task (and a subtask's own subtask nests one column further right again).
         </p>
       </div>
     </div>

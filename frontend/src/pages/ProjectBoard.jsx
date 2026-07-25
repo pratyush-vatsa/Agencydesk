@@ -299,7 +299,7 @@ export default function ProjectBoard() {
           <div className="board-col" key={status}>
             <h4>{STATUS_LABELS[status]}</h4>
             {tasks
-              .filter((t) => t.status === status)
+              .filter((t) => t.status === status && !t.parent_task_id)
               .sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority])
               .map((t) => (
                 <div key={t.id} className={`task-card rail ${t.visibility}`} onClick={() => setActiveTaskId(t.id)}>
@@ -315,7 +315,7 @@ export default function ProjectBoard() {
                   {t.start_date && <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>Starts {t.start_date}</div>}
                 </div>
               ))}
-            {tasks.filter((t) => t.status === status).length === 0 && <p className="muted" style={{ fontSize: 12 }}>Nothing here</p>}
+            {tasks.filter((t) => t.status === status && !t.parent_task_id).length === 0 && <p className="muted" style={{ fontSize: 12 }}>Nothing here</p>}
           </div>
         ))}
       </div>
