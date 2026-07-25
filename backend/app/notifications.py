@@ -165,6 +165,38 @@ def notify_task_due_date_changed(db: Session, *, agency_id: str, task, project, 
                     title=title, project_id=project.id, task_id=task.id, detail=detail)
 
 
+def notify_task_start_date_changed(db: Session, *, agency_id: str, task, project, actor_user_id: str,
+                                    previous_start_date):
+    """Mirrors notify_task_due_date_changed exactly, for the start date -
+    used by the project-date cascade below (shifting a project's start
+    date shifts every task's start AND due date, and both deserve the same
+    'client sees this if the task is client-visible' treatment)."""
+    actor = _name(db, actor_user_id)
+    new_start = task.start_date.isoformat() if task.start_date else None
+    detail = {"actor": actor, "task": task.title,
+              "from": previous_start_date.isoformat() if previous_start_date else None, "to": new_start}
+    title = f"\"{task.title}\" start date is now {new_start}" if new_start else f"\"{task.title}\" start date was cleared"
+    notify_admins(db, agency_id=agency_id, title=title, project_id=project.id, task_id=task.id,
+                  exclude_user_id=actor_user_id, detail=detail)
+    if task.assignee_user_id and task.assignee_user_id != actor_user_id:
+        _create(db, agency_id=agency_id, user_id=task.assignee_user_id, type="task_start_date_changed",
+                title=title, project_id=project.id, task_id=task.id, detail=detail)
+    if task.visibility == models.Visibility.client_visible:
+        for uid in _client_contact_user_ids(db, project.client_id):
+            _create(db, agency_id=agency_id, user_id=uid, type="task_start_date_changed",
+                    title=title, project_id=project.id, task_id=task.id, detail=detail)
+
+
+def notify_project_deleted(db: Session, *, agency_id: str, project_name: str, member_ids: set, actor_user_id: str):
+    actor = _name(db, actor_user_id)
+    for uid in member_ids:
+        if uid == actor_user_id:
+            continue
+        _create(db, agency_id=agency_id, user_id=uid, type="project_deleted",
+                title=f"{actor} deleted the project \"{project_name}\" - you've been unassigned from it",
+                detail={"actor": actor, "project": project_name})
+
+
 def notify_task_due_tomorrow(db: Session, *, agency_id: str, task, project):
     detail = {"task": task.title}
     if task.assignee_user_id:
@@ -443,6 +475,42 @@ def notify_client_account_deleted(db: Session, *, agency_id: str, client_name: s
         _create(db, agency_id=agency_id, user_id=uid, type="client_account_deleted",
                 title=f"{contact_name} ({client_name}) deleted their account",
                 detail={"client": client_name, "contact": contact_name})
+
+
+def notify_member_deleted_own_account(db: Session, *, agency_id: str, member_name: str):
+    """Reaches every remaining admin - the agency-side equivalent of an
+    admin removing someone, just initiated by the person themselves."""
+    admin_ids = {
+        r[0] for r in db.query(models.AgencyMembership.user_id)
+        .filter(models.AgencyMembership.agency_id == agency_id,
+                models.AgencyMembership.role == models.AgencyRole.agency_admin,
+                models.AgencyMembership.status != models.MembershipStatus.removed)
+        .all()
+    }
+    for uid in admin_ids:
+        _create(db, agency_id=agency_id, user_id=uid, type="member_deleted_own_account",
+                title=f"{member_name} deleted their own account and has been removed from the agency",
+                detail={"member": member_name})
+
+
+def notify_agency_closed_last_admin_left(db: Session, *, agency_id: str, client_ids: list):
+    """The last agency_admin deleted their account - every project is gone
+    (clients themselves are kept, per the design: preserve the business
+    relationship record, just not the pre-closure project chatter), and
+    every client contact needs to actually be told, since their access to
+    this agency's projects just disappeared."""
+    for client_id in client_ids:
+        contact_ids = {
+            r[0] for r in db.query(models.ClientMembership.user_id)
+            .filter(models.ClientMembership.client_id == client_id,
+                    models.ClientMembership.agency_id == agency_id,
+                    models.ClientMembership.status == models.MembershipStatus.active)
+            .all()
+        }
+        for uid in contact_ids:
+            _create(db, agency_id=agency_id, user_id=uid, type="agency_closed",
+                    title="This agency is no longer active - its projects have been removed",
+                    detail={"reason": "last admin account deleted"})
 
 
 # ---- client / team messaging ----

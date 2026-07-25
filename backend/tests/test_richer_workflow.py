@@ -111,6 +111,43 @@ def test_project_start_date_change_shifts_task_dates_and_notifies_client():
     assert "Client visible task" in due_date_notifs[0]["title"]
 
 
+def test_delete_project_cascades_everything_and_notifies_unassigned_members():
+    agency = make_agency("Agency")
+    admin = make_user("admin@projdeltest.dev")
+    member = make_user("member@projdeltest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@projdeltest.dev", agency)
+
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+
+    task = make_task(agency, project, title="Doomed task", assignee_user_id=member)
+    client.post(f"/tasks/{task}/comments", json={"body": "a comment", "visibility": "internal"},
+                headers=auth_headers(token))
+    client.post(f"/tasks/{task}/time-entries", json={"duration_minutes": 30}, headers=auth_headers(token))
+
+    r = client.delete(f"/projects/{project}", headers=auth_headers(token))
+    assert r.status_code == 200
+    assert r.json()["unassigned_count"] == 1
+
+    d = db()
+    assert d.query(models.Project).get(project) is None
+    assert d.query(models.Task).filter(models.Task.id == task).first() is None
+    assert d.query(models.Comment).filter(models.Comment.task_id == task).count() == 0
+    assert d.query(models.TimeEntry).filter(models.TimeEntry.task_id == task).count() == 0
+    assert d.query(models.ProjectAssignment).filter(models.ProjectAssignment.project_id == project).count() == 0
+    d.close()
+
+    member_token = login_and_select("member@projdeltest.dev", agency)
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert any(n["type"] == "project_deleted" for n in notifs)
+
+
 def test_changing_project_due_date_notifies_client_and_admin():
     agency = make_agency("Agency")
     admin = make_user("admin@duedatetest.dev")

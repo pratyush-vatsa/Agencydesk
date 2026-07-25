@@ -171,6 +171,7 @@ export const api = {
   // ---- subtasks & dependencies ----
   listSubtasks: (token, taskId) => request(`/tasks/${taskId}/subtasks`, { token }),
   deleteTask: (token, taskId) => request(`/tasks/${taskId}`, { method: "DELETE", token }),
+  deleteProject: (token, projectId) => request(`/projects/${projectId}`, { method: "DELETE", token }),
   listDependencies: (token, taskId) => request(`/tasks/${taskId}/dependencies`, { token }),
   getDependencyGraph: (token, projectId) => request(`/projects/${projectId}/dependency-graph`, { token }),
   createDependency: (token, taskId, dependsOnTaskId) =>

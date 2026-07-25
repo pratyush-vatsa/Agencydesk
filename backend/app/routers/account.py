@@ -9,7 +9,9 @@ from .. import models
 from ..database import get_db
 from ..auth import verify_password
 from ..deps import get_session, SessionContext
-from ..notifications import notify_client_account_deleted
+from ..notifications import (
+    notify_client_account_deleted, notify_member_deleted_own_account, notify_agency_closed_last_admin_left,
+)
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -82,6 +84,106 @@ def delete_my_account(body: DeleteAccountRequest, session: SessionContext = Depe
         client_row = db.query(models.Client).get(m.client_id)
         affected_agencies.append((m.agency_id, client_row.name if client_row else "a client"))
     contact_name = user.name
+
+    # Agency staff memberships get handled BEFORE the name is scrubbed too,
+    # and each one gets a genuinely different outcome depending on role:
+    #
+    # agency_member: unassigned from every task/project (same as an admin
+    # removing them), a system comment left on each affected task, admins
+    # notified - the self-initiated equivalent of remove_agency_member.
+    #
+    # agency_admin, other admins still active: just removed, same as a
+    # regular member - no cascade, since the agency still has leadership.
+    #
+    # agency_admin, the LAST active admin: the agency effectively closes -
+    # every project (and everything hanging off its tasks) is deleted,
+    # every other remaining staff membership in that agency is marked
+    # removed too (their next session-refresh tick will 401 them out
+    # within ~6 seconds - the same mechanism that already handles "access
+    # was revoked," reused rather than needing a separate token-blacklist
+    # to achieve "log everyone out"), and every client of that agency is
+    # notified. Clients themselves are deliberately KEPT, not deleted -
+    # preserves the business relationship record even though the agency's
+    # operational side is gone.
+    staff_memberships = (
+        db.query(models.AgencyMembership)
+        .filter(models.AgencyMembership.user_id == user.id,
+                models.AgencyMembership.status != models.MembershipStatus.removed)
+        .all()
+    )
+    member_name = user.name
+
+    for membership in staff_memberships:
+        agency_id = membership.agency_id
+
+        if membership.role == models.AgencyRole.agency_member:
+            db.query(models.ProjectAssignment).filter(
+                models.ProjectAssignment.agency_id == agency_id,
+                models.ProjectAssignment.user_id == user.id,
+            ).delete()
+            affected_tasks = (
+                db.query(models.Task)
+                .filter(models.Task.agency_id == agency_id, models.Task.assignee_user_id == user.id)
+                .all()
+            )
+            for task in affected_tasks:
+                task.assignee_user_id = None
+                db.add(models.Comment(
+                    agency_id=agency_id, task_id=task.id, author_user_id=user.id,
+                    body=f"Unassigned automatically: {member_name} deleted their own account.",
+                    visibility=models.Visibility.internal, is_system=True,
+                ))
+            db.flush()
+            notify_member_deleted_own_account(db, agency_id=agency_id, member_name=member_name)
+
+        elif membership.role == models.AgencyRole.agency_admin:
+            other_active_admins = (
+                db.query(models.AgencyMembership)
+                .filter(models.AgencyMembership.agency_id == agency_id,
+                        models.AgencyMembership.role == models.AgencyRole.agency_admin,
+                        models.AgencyMembership.user_id != user.id,
+                        models.AgencyMembership.status != models.MembershipStatus.removed)
+                .first()
+            )
+            if not other_active_admins:
+                # Last admin standing - the agency's projects don't survive this.
+                project_ids = [
+                    r[0] for r in db.query(models.Project.id).filter(models.Project.agency_id == agency_id).all()
+                ]
+                task_ids = [
+                    r[0] for r in db.query(models.Task.id).filter(models.Task.agency_id == agency_id).all()
+                ]
+                if task_ids:
+                    db.query(models.TaskDependency).filter(
+                        (models.TaskDependency.task_id.in_(task_ids))
+                        | (models.TaskDependency.depends_on_task_id.in_(task_ids))
+                    ).delete(synchronize_session=False)
+                    db.query(models.TimerSession).filter(models.TimerSession.task_id.in_(task_ids)).delete(synchronize_session=False)
+                    db.query(models.TimeEntry).filter(models.TimeEntry.task_id.in_(task_ids)).delete(synchronize_session=False)
+                    db.query(models.FileAttachment).filter(models.FileAttachment.task_id.in_(task_ids)).delete(synchronize_session=False)
+                    db.query(models.Comment).filter(models.Comment.task_id.in_(task_ids)).delete(synchronize_session=False)
+                db.query(models.Task).filter(models.Task.agency_id == agency_id).delete(synchronize_session=False)
+                db.query(models.ProjectAssignment).filter(models.ProjectAssignment.agency_id == agency_id).delete(synchronize_session=False)
+                db.query(models.ClientLogEntry).filter(models.ClientLogEntry.agency_id == agency_id).delete(synchronize_session=False)
+                db.query(models.RecurringTaskTemplate).filter(models.RecurringTaskTemplate.agency_id == agency_id).delete(synchronize_session=False)
+                db.query(models.ProjectStandup).filter(models.ProjectStandup.agency_id == agency_id).delete(synchronize_session=False)
+                db.query(models.Project).filter(models.Project.agency_id == agency_id).delete(synchronize_session=False)
+
+                # Every OTHER remaining staff membership loses access too -
+                # the "log everyone out" ask, achieved via the same
+                # revoked-access path refresh-session already enforces.
+                db.query(models.AgencyMembership).filter(
+                    models.AgencyMembership.agency_id == agency_id,
+                    models.AgencyMembership.user_id != user.id,
+                    models.AgencyMembership.status != models.MembershipStatus.removed,
+                ).update({models.AgencyMembership.status: models.MembershipStatus.removed}, synchronize_session=False)
+
+                client_ids = [
+                    r[0] for r in db.query(models.Client.id).filter(models.Client.agency_id == agency_id).all()
+                ]
+                db.flush()
+                notify_agency_closed_last_admin_left(db, agency_id=agency_id, client_ids=client_ids)
+            # else: other admins remain - this admin is just removed below, no cascade.
 
     anonymous_email = f"deleted-{uuid.uuid4().hex[:12]}@deleted.agencydesk.local"
     user.name = "Deleted User"

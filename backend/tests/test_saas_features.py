@@ -529,6 +529,106 @@ def test_export_returns_only_my_own_data():
     assert r.json()["profile"]["email"] == "admin@exporttest.dev"
 
 
+def test_agency_member_self_delete_unassigns_and_notifies_admin():
+    agency = make_agency("Member Self Delete Agency")
+    admin = make_user("admin@memberselfdeltest.dev")
+    member = make_user("member@memberselfdeltest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    task = make_task(agency, project, title="Member's task", assignee_user_id=member)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+
+    member_token = login_and_select("member@memberselfdeltest.dev", agency)
+    r = client.post("/account/delete", json={"password": "password123"}, headers=auth_headers(member_token))
+    assert r.status_code == 200
+
+    d = db()
+    task_row = d.query(models.Task).get(task)
+    assert task_row.assignee_user_id is None
+    membership = d.query(models.AgencyMembership).filter(
+        models.AgencyMembership.user_id == member, models.AgencyMembership.agency_id == agency).first()
+    assert membership.status == models.MembershipStatus.removed
+    assignment_count = d.query(models.ProjectAssignment).filter(
+        models.ProjectAssignment.user_id == member).count()
+    assert assignment_count == 0
+    d.close()
+
+    admin_token = login_and_select("admin@memberselfdeltest.dev", agency)
+    notifs = client.get("/notifications", headers=auth_headers(admin_token)).json()
+    assert any(n["type"] == "member_deleted_own_account" for n in notifs)
+
+
+def test_agency_admin_self_delete_with_other_admins_just_removes_that_admin():
+    agency = make_agency("Multi Admin Agency")
+    admin1 = make_user("admin1@multiadmintest.dev")
+    admin2 = make_user("admin2@multiadmintest.dev")
+    make_agency_membership(admin1, agency, role="agency_admin")
+    make_agency_membership(admin2, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co, name="Should Survive Project")
+
+    admin1_token = login_and_select("admin1@multiadmintest.dev", agency)
+    r = client.post("/account/delete", json={"password": "password123"}, headers=auth_headers(admin1_token))
+    assert r.status_code == 200
+
+    d = db()
+    membership = d.query(models.AgencyMembership).filter(
+        models.AgencyMembership.user_id == admin1, models.AgencyMembership.agency_id == agency).first()
+    assert membership.status == models.MembershipStatus.removed
+    # The project and the OTHER admin survive - there was still leadership left.
+    assert d.query(models.Project).get(project) is not None
+    other_admin_membership = d.query(models.AgencyMembership).filter(
+        models.AgencyMembership.user_id == admin2, models.AgencyMembership.agency_id == agency).first()
+    assert other_admin_membership.status != models.MembershipStatus.removed
+    d.close()
+
+
+def test_last_admin_self_delete_closes_agency_but_keeps_clients():
+    agency = make_agency("Last Admin Agency")
+    admin = make_user("admin@lastadmintest.dev")
+    member = make_user("member@lastadmintest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency, "Surviving Client Co")
+    project = make_project(agency, client_co, name="Doomed By Closure")
+    client_contact = make_user("contact@lastadmintest.dev")
+    make_client_membership(client_contact, client_co, agency)
+
+    admin_token = login_and_select("admin@lastadmintest.dev", agency)
+    r = client.post("/account/delete", json={"password": "password123"}, headers=auth_headers(admin_token))
+    assert r.status_code == 200
+
+    d = db()
+    # The project is gone...
+    assert d.query(models.Project).get(project) is None
+    # ...but the client itself survives.
+    client_row = d.query(models.Client).get(client_co)
+    assert client_row is not None
+    assert client_row.name == "Surviving Client Co"
+    # The remaining member's access is revoked too.
+    member_membership = d.query(models.AgencyMembership).filter(
+        models.AgencyMembership.user_id == member, models.AgencyMembership.agency_id == agency).first()
+    assert member_membership.status == models.MembershipStatus.removed
+    d.close()
+
+    # The member can no longer select this agency context.
+    r = client.post("/auth/login", json={"email": "member@lastadmintest.dev", "password": "password123"})
+    login_token = r.json()["login_token"]
+    r = client.post("/auth/select-context", json={"kind": "agency", "agency_id": agency},
+                     headers=auth_headers(login_token))
+    assert r.status_code == 403
+
+    # The client contact is notified, and can still sign in (client access is preserved).
+    client_token = login_and_select("contact@lastadmintest.dev", agency, kind="client", client_id=client_co)
+    notifs = client.get("/notifications", headers=auth_headers(client_token)).json()
+    assert any(n["type"] == "agency_closed" for n in notifs)
+
+
 def test_client_deleting_account_notifies_agency_staff():
     agency = make_agency("Client Delete Notify Agency")
     admin = make_user("admin@clientdeletetest.dev")

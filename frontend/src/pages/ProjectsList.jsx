@@ -32,7 +32,9 @@ export default function ProjectsList() {
       setProjects(p);
       if (session.role !== "client_user") {
         setClients(await api.listClients(session.access_token));
-        setTemplates(await api.listTemplates(session.access_token));
+        if (session.role === "agency_admin") {
+          setTemplates(await api.listTemplates(session.access_token));
+        }
       } else {
         setPendingForms(await api.listMyFormRequests(session.access_token));
       }
@@ -74,7 +76,7 @@ export default function ProjectsList() {
             {session.role === "client_user" ? `Shared with ${session.client_name}` : session.agency_name}
           </p>
         </div>
-        {session.role !== "client_user" && (
+        {session.role === "agency_admin" && (
           <div style={{ display: "flex", gap: 8 }}>
             <Link to="/templates" className="btn secondary"><LayoutTemplate size={15} /> Templates</Link>
             <button className="btn" onClick={() => setShowNew((s) => !s)}><Plus size={15} /> New project</button>

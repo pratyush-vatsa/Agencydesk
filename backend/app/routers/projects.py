@@ -3,11 +3,11 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
-from ..deps import get_session, require_agency_staff, require_agency_admin, SessionContext, assignable_project_ids
+from ..deps import get_session, require_agency_admin, SessionContext, assignable_project_ids
 from ..access import ensure_project_assignment
 from ..notifications import (
     notify_project_created, notify_project_member_assigned, notify_member_put_on_standby,
-    notify_project_due_date_changed, notify_task_due_date_changed,
+    notify_project_due_date_changed, notify_task_due_date_changed, notify_project_deleted,
 )
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -54,7 +54,7 @@ def list_projects(session: SessionContext = Depends(get_session), db: Session = 
 
 
 @router.post("", response_model=schemas.ProjectOut)
-def create_project(body: schemas.ProjectCreate, session: SessionContext = Depends(require_agency_staff),
+def create_project(body: schemas.ProjectCreate, session: SessionContext = Depends(require_agency_admin),
                     db: Session = Depends(get_db)):
     client = (
         db.query(models.Client)
@@ -276,3 +276,54 @@ def remove_agency_member(user_id: str, mode: str = "remove",
                                       actor_user_id=session.user_id)
         db.commit()
     return {"status": mode, "tasks_reopened": len(affected_tasks)}
+
+
+@router.delete("/{project_id}")
+def delete_project(project_id: str, session: SessionContext = Depends(require_agency_admin),
+                    db: Session = Depends(get_db)):
+    """
+    Deletes a project and everything that belongs to it - every task and
+    everything hanging off a task (comments, files, time entries, timer
+    sessions, dependencies), every assignment, every recurring task/standup
+    scoped to it. Everyone who was assigned gets unassigned automatically
+    and notified - this is the project-level equivalent of removing a
+    single team member from a project, just for everyone at once.
+    """
+    project = _get_project_or_404(db, session, project_id)
+    project_name = project.name
+
+    member_ids = {
+        r[0] for r in db.query(models.ProjectAssignment.user_id)
+        .filter(models.ProjectAssignment.project_id == project_id).all()
+    }
+
+    task_ids = [
+        r[0] for r in db.query(models.Task.id).filter(models.Task.project_id == project_id).all()
+    ]
+    if task_ids:
+        db.query(models.TaskDependency).filter(
+            (models.TaskDependency.task_id.in_(task_ids))
+            | (models.TaskDependency.depends_on_task_id.in_(task_ids))
+        ).delete(synchronize_session=False)
+        db.query(models.TimerSession).filter(models.TimerSession.task_id.in_(task_ids)).delete(synchronize_session=False)
+        db.query(models.TimeEntry).filter(models.TimeEntry.task_id.in_(task_ids)).delete(synchronize_session=False)
+        db.query(models.FileAttachment).filter(models.FileAttachment.task_id.in_(task_ids)).delete(synchronize_session=False)
+        db.query(models.Comment).filter(models.Comment.task_id.in_(task_ids)).delete(synchronize_session=False)
+
+    db.query(models.Task).filter(models.Task.project_id == project_id).delete(synchronize_session=False)
+    db.query(models.ProjectAssignment).filter(models.ProjectAssignment.project_id == project_id).delete(synchronize_session=False)
+    db.query(models.ClientLogEntry).filter(models.ClientLogEntry.project_id == project_id).delete(synchronize_session=False)
+    db.query(models.DirectMessage).filter(models.DirectMessage.project_id == project_id).delete(synchronize_session=False)
+    db.query(models.RecurringTaskTemplate).filter(models.RecurringTaskTemplate.project_id == project_id).delete(synchronize_session=False)
+    db.query(models.ProjectStandup).filter(models.ProjectStandup.project_id == project_id).delete(synchronize_session=False)
+    db.query(models.Notification).filter(models.Notification.project_id == project_id).update(
+        {models.Notification.project_id: None, models.Notification.task_id: None}, synchronize_session=False
+    )  # keep the notification (historical record) but drop the now-dangling references
+
+    db.delete(project)
+    db.commit()
+
+    notify_project_deleted(db, agency_id=session.agency_id, project_name=project_name,
+                            member_ids=member_ids, actor_user_id=session.user_id)
+    db.commit()
+    return {"status": "deleted", "unassigned_count": len(member_ids)}

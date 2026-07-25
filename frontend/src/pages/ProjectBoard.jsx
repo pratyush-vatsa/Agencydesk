@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
-import { Plus, Users, UserMinus, MessageSquare, Repeat, GitBranch } from "lucide-react";
+import { useParams, useNavigate } from "react-router-dom";
+import { Plus, Users, UserMinus, MessageSquare, Repeat, GitBranch, Trash2 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -15,6 +15,7 @@ const PRIORITY_ORDER = { urgent: 0, high: 1, medium: 2, low: 3 };
 
 export default function ProjectBoard() {
   const { projectId } = useParams();
+  const navigate = useNavigate();
   const { session } = useAuth();
   const [project, setProject] = useState(null);
   const [tasks, setTasks] = useState([]);
@@ -129,6 +130,17 @@ export default function ProjectBoard() {
     setEditingDates(true);
   }
 
+  async function deleteThisProject() {
+    if (!window.confirm(
+      `Permanently delete "${project.name}"? Every task, comment, file, and time entry on it is deleted too, ` +
+      `and everyone assigned will be unassigned and notified. This can't be undone.`
+    )) return;
+    try {
+      await api.deleteProject(session.access_token, projectId);
+      navigate("/projects");
+    } catch (err) { setError(err.message); }
+  }
+
   if (!project) return <Shell>{error ? <div className="error-banner">{error}</div> : <p className="muted"><span className="spinner"></span>Loading...</p>}</Shell>;
 
   const unassignedMembers = allMembers.filter(
@@ -164,6 +176,7 @@ export default function ProjectBoard() {
           {isStaff && <button className="btn secondary" onClick={() => setShowFlowchart(true)}><GitBranch size={15} /> Flowchart</button>}
           {isAdmin && <button className="btn secondary" onClick={() => setShowAutomations(true)}><Repeat size={15} /> Automations</button>}
           {isStaff && <button className="btn" onClick={() => setShowNewTask(true)}><Plus size={15} /> New task</button>}
+          {isAdmin && <button className="btn danger" onClick={deleteThisProject}><Trash2 size={15} /> Delete project</button>}
         </div>
       </div>
 
