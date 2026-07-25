@@ -1,6 +1,8 @@
 import os
 os.environ["DATABASE_URL"] = "postgresql://postgres:postgres@localhost/agencydesk_test"
 
+from datetime import datetime, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -55,7 +57,8 @@ def make_agency(name):
 
 def make_user(email, name="Test User"):
     d = db()
-    u = models.User(email=email, name=name, hashed_password=hash_password(PASSWORD))
+    u = models.User(email=email, name=name, hashed_password=hash_password(PASSWORD),
+                     email_verified_at=datetime.now(timezone.utc))
     d.add(u)
     d.commit()
     d.refresh(u)

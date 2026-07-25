@@ -37,6 +37,8 @@ export const api = {
   verifyEmail: (token) => request("/auth/verify-email", { method: "POST", body: { token } }),
   resendVerification: (loginOrSessionToken) =>
     request("/auth/resend-verification", { method: "POST", token: loginOrSessionToken }),
+  resendVerificationByEmail: (email) =>
+    request("/auth/resend-verification-by-email", { method: "POST", body: { email } }),
   verify2FA: (mfaToken, code) => request("/auth/login/verify-2fa", { method: "POST", body: { mfa_token: mfaToken, code } }),
   setup2FA: (token) => request("/auth/2fa/setup", { method: "POST", token }),
   enable2FA: (token, code) => request("/auth/2fa/enable", { method: "POST", token, body: { code } }),

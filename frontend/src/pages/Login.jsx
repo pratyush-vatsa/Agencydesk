@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../AuthContext";
+import { api } from "../api";
 import AuthBrandPanel from "../components/AuthBrandPanel";
 
 export default function Login() {
@@ -16,7 +17,19 @@ export default function Login() {
   const [mfaToken, setMfaToken] = useState(null);
   const [mfaCode, setMfaCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resendNotice, setResendNotice] = useState("");
   const navigate = useNavigate();
+
+  async function resendVerification() {
+    setResendNotice("");
+    try {
+      await api.resendVerificationByEmail(email);
+      setResendNotice("If that email has an unverified account, a new link has been sent.");
+    } catch {
+      setResendNotice("If that email has an unverified account, a new link has been sent.");
+    }
+  }
 
   function afterIdentity(contexts, loginToken) {
     if (contexts.length === 0) {
@@ -38,6 +51,8 @@ export default function Login() {
   async function handleLogin(e) {
     e.preventDefault();
     setError("");
+    setNeedsVerification(false);
+    setResendNotice("");
     setBusy(true);
     try {
       const result = await login(email, password);
@@ -49,6 +64,9 @@ export default function Login() {
       }
     } catch (err) {
       setError(err.message);
+      if (err.message?.toLowerCase().includes("verify your email")) {
+        setNeedsVerification(true);
+      }
     } finally {
       setBusy(false);
     }
@@ -91,6 +109,12 @@ export default function Login() {
         <div className="auth-form-panel">
           <div className="auth-form-inner">
           {error && <div className="error-banner">{error}</div>}
+          {needsVerification && !resendNotice && (
+            <button type="button" className="btn secondary" style={{ marginBottom: 12 }} onClick={resendVerification}>
+              Resend verification email
+            </button>
+          )}
+          {resendNotice && <p className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>{resendNotice}</p>}
 
           {stage === "credentials" && (
             <form onSubmit={handleLogin}>

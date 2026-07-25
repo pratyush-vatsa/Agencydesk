@@ -81,6 +81,14 @@ def login(body: schemas.LoginRequest, db: Session = Depends(get_db)):
     if not user or user.deleted_at or not verify_password(body.password, user.hashed_password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
 
+    # Password is confirmed correct at this point - checked BEFORE the
+    # verification gate so a wrong password never leaks "well, at least
+    # your email/password combo would need verifying" as a side channel.
+    if not user.email_verified_at:
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                             "Please verify your email before signing in. Check your inbox for the "
+                             "verification link, or use \"Resend verification email\" if you can't find it.")
+
     if user.totp_enabled:
         return {"mfa_required": True, "mfa_token": _create_mfa_pending_token(user.id)}
 
@@ -262,6 +270,32 @@ def verify_email(body: VerifyEmailRequest, db: Session = Depends(get_db)):
     row.used_at = datetime.now(timezone.utc)
     db.commit()
     return {"status": "email verified"}
+
+
+class ResendVerificationByEmailRequest(BaseModel):
+    email: EmailStr
+
+
+@router.post("/resend-verification-by-email")
+def resend_verification_by_email(body: ResendVerificationByEmailRequest, db: Session = Depends(get_db)):
+    """
+    The existing /auth/resend-verification requires an active login/session
+    token - useless for the exact moment someone actually needs it, which is
+    right after being blocked at login with no token at all. Same
+    anti-enumeration shape as /auth/forgot-password: always the same
+    generic response regardless of whether the email exists, is already
+    verified, or belongs to a deleted account.
+    """
+    user = db.query(models.User).filter(models.User.email == body.email, models.User.deleted_at.is_(None)).first()
+    if user and not user.email_verified_at:
+        token = new_secure_token()
+        db.add(models.AuthToken(
+            user_id=user.id, purpose="email_verify", token=token,
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=EMAIL_VERIFY_TTL_HOURS),
+        ))
+        db.commit()
+        send_verification_email(to_email=user.email, token=token)
+    return {"status": "if that email has an unverified account, a new verification link has been sent"}
 
 
 @router.post("/resend-verification")

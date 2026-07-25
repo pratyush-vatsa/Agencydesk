@@ -40,7 +40,9 @@ def test_staff_invite_must_match_agency_domain():
         "password": "password123", "accepted_tos": True,
     })
     agency_id = r.json()["agency_id"]
-    token = login_and_select("founder@axxelatwo.in", agency_id)
+    login_token = r.json()["login_token"]
+    token = client.post("/auth/select-context", json={"kind": "agency", "agency_id": agency_id},
+                         headers=auth_headers(login_token)).json()["access_token"]
 
     r = client.post("/invites", json={"email": "rohan@gmail.com", "role": "agency_member"},
                      headers=auth_headers(token))
@@ -58,7 +60,9 @@ def test_client_invite_is_not_domain_restricted():
         "password": "password123", "accepted_tos": True,
     })
     agency_id = r.json()["agency_id"]
-    token = login_and_select("founder@axxelathree.in", agency_id)
+    login_token = r.json()["login_token"]
+    token = client.post("/auth/select-context", json={"kind": "agency", "agency_id": agency_id},
+                         headers=auth_headers(login_token)).json()["access_token"]
 
     r = client.post("/clients", json={"name": "Some Client Co"}, headers=auth_headers(token))
     client_id = r.json()["id"]
@@ -97,7 +101,9 @@ def test_employee_record_captured_at_invite_acceptance_and_visible_to_admin_and_
         "password": "password123", "accepted_tos": True,
     })
     agency_id = r.json()["agency_id"]
-    admin_token = login_and_select("founder@employeerecords.dev", agency_id)
+    login_token = r.json()["login_token"]
+    admin_token = client.post("/auth/select-context", json={"kind": "agency", "agency_id": agency_id},
+                               headers=auth_headers(login_token)).json()["access_token"]
 
     r = client.post("/invites", json={"email": "rohan@employeerecords.dev", "role": "agency_member"},
                      headers=auth_headers(admin_token))

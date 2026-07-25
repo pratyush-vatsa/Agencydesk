@@ -198,6 +198,13 @@ def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_d
         db.add(user)
         db.flush()
 
+    # Receiving and clicking a real invite link IS proof of email ownership
+    # - the same thing /auth/verify-email proves - so accepting an invite
+    # satisfies the login's email-verification requirement automatically.
+    # Never overwrites an earlier real verification timestamp.
+    if not user.email_verified_at:
+        user.email_verified_at = datetime.now(timezone.utc)
+
     if invite.role == models.InviteRole.client_user:
         exists = (
             db.query(models.ClientMembership)

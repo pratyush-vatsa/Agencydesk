@@ -10,6 +10,66 @@ from .conftest import (
 from app import models
 
 
+def test_login_is_blocked_until_email_is_verified():
+    """The actual reported gap: previously nothing checked
+    email_verified_at at login at all - anyone could sign in immediately
+    with an unverified email."""
+    client.post("/signup", json={
+        "agency_name": "Unverified Co", "name": "Founder", "email": "founder@unverifiedco.dev",
+        "password": "password123", "accepted_tos": True,
+    })
+
+    r = client.post("/auth/login", json={"email": "founder@unverifiedco.dev", "password": "password123"})
+    assert r.status_code == 403
+    assert "verify your email" in r.json()["detail"].lower()
+
+    d = db()
+    user = d.query(models.User).filter(models.User.email == "founder@unverifiedco.dev").first()
+    verify_token = (
+        d.query(models.AuthToken)
+        .filter(models.AuthToken.user_id == user.id, models.AuthToken.purpose == "email_verify")
+        .first()
+    )
+    token_value = verify_token.token
+    d.close()
+    r = client.post("/auth/verify-email", json={"token": token_value})
+    assert r.status_code == 200
+
+    r = client.post("/auth/login", json={"email": "founder@unverifiedco.dev", "password": "password123"})
+    assert r.status_code == 200
+
+
+def test_wrong_password_still_reported_before_verification_status():
+    """A wrong password on an unverified account should still just say
+    'invalid credentials' - not leak that the email exists and is merely
+    unverified to someone who doesn't actually know the password."""
+    client.post("/signup", json={
+        "agency_name": "Unverified Co 2", "name": "Founder", "email": "founder@unverifiedco2.dev",
+        "password": "password123", "accepted_tos": True,
+    })
+    r = client.post("/auth/login", json={"email": "founder@unverifiedco2.dev", "password": "totally wrong"})
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Invalid credentials"
+
+
+def test_accepting_an_invite_automatically_satisfies_email_verification():
+    """Receiving and clicking a real invite link is equivalent proof of
+    email ownership to clicking a verification link - an invited person
+    should be able to log in immediately, no separate verification step."""
+    agency = make_agency("Auto Verify Agency")
+    admin = make_user("admin@autoverifytest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    admin_token = login_and_select("admin@autoverifytest.dev", agency)
+
+    r = client.post("/invites", json={"email": "newmember@autoverifytest.dev", "role": "agency_member"},
+                     headers=auth_headers(admin_token))
+    invite_token = r.json()["token"]
+    client.post("/invites/accept", json={"token": invite_token, "name": "New Member", "password": "password123"})
+
+    r = client.post("/auth/login", json={"email": "newmember@autoverifytest.dev", "password": "password123"})
+    assert r.status_code == 200
+
+
 def test_signup_seeds_starter_project_templates():
     r = client.post("/signup", json={
         "agency_name": "Templated Agency", "name": "Founder", "email": "founder@templatedagency.dev",

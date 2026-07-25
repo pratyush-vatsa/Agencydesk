@@ -14,7 +14,7 @@ Creates:
 Run with: python seed.py   (after `alembic upgrade head`)
 All seeded users share the password: password123
 """
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime, timezone
 import os
 import uuid
 
@@ -51,7 +51,8 @@ db.commit()
 
 
 def make_user(email, name):
-    u = models.User(email=email, name=name, hashed_password=hash_password(PASSWORD))
+    u = models.User(email=email, name=name, hashed_password=hash_password(PASSWORD),
+                     email_verified_at=datetime.now(timezone.utc))
     db.add(u)
     db.flush()
     return u
