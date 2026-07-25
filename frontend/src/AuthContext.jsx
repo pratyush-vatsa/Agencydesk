@@ -85,9 +85,20 @@ export function AuthProvider({ children }) {
         const refreshed = { ...current, ...res };
         sessionStorage.setItem("agencydesk_session", JSON.stringify(refreshed));
         setSession(refreshed);
-      } catch {
-        sessionStorage.removeItem("agencydesk_session");
-        setSession(null);
+      } catch (err) {
+        // Only a genuine 401 from the server means access was actually
+        // revoked (role changed, membership removed, agency suspended,
+        // account deleted). Anything else - a network blip, the backend
+        // dev server auto-reloading after a code change, a request that
+        // timed out because the tab was backgrounded - has no .status at
+        // all (the request never got a real response) and should just be
+        // retried on the next tick, not treated as "log this person out."
+        // This was a real bug: any transient failure was previously
+        // force-logging people out of a perfectly valid session.
+        if (err?.status === 401) {
+          sessionStorage.removeItem("agencydesk_session");
+          setSession(null);
+        }
       }
     }, 6000);
     return () => clearInterval(interval);

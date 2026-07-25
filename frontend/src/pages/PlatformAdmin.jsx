@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Building2, Ban, CheckCircle2, LogOut, Save } from "lucide-react";
+import { Building2, Ban, CheckCircle2, LogOut, Save, Trash2 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Logo from "../components/Logo";
@@ -15,20 +15,23 @@ export default function PlatformAdmin() {
   const [detailId, setDetailId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [planForm, setPlanForm] = useState({ plan: "", seat_limit: "" });
+  const [editingPlan, setEditingPlan] = useState(false);
   const navigate = useNavigate();
 
-  async function load() {
+  async function load(silent = false) {
     try {
       setAgencies(await api.listPlatformAgencies(platformToken));
       setStats(await api.getPlatformStats(platformToken));
     } catch (err) {
-      setError(err.message);
+      if (!silent) setError(err.message);
     }
   }
 
   useEffect(() => {
     if (!platformToken) { navigate("/login"); return; }
     load();
+    const interval = setInterval(() => load(true), 5000);
+    return () => clearInterval(interval);
   }, [platformToken]);
 
   async function suspend(agencyId) {
@@ -47,9 +50,22 @@ export default function PlatformAdmin() {
     } catch (err) { setError(err.message); }
   }
 
+  async function deletePermanently(agencyId, agencyName) {
+    if (!window.confirm(
+      `Permanently delete "${agencyName}"? This removes EVERYTHING - every project, task, client, ` +
+      `message, and billing record - and cannot be undone. This is different from suspending.`
+    )) return;
+    try {
+      await api.deleteAgencyPermanently(platformToken, agencyId);
+      setDetailId(null);
+      load();
+    } catch (err) { setError(err.message); }
+  }
+
   async function openDetail(agencyId) {
     setDetailId(agencyId);
     setDetail(null);
+    setEditingPlan(false);
     try {
       const d = await api.getPlatformAgencyDetail(platformToken, agencyId);
       setDetail(d);
@@ -63,6 +79,7 @@ export default function PlatformAdmin() {
         plan: planForm.plan, seat_limit: Number(planForm.seat_limit),
       });
       await openDetail(detailId);
+      setEditingPlan(false);
       load();
     } catch (err) { setError(err.message); }
   }
@@ -130,6 +147,9 @@ export default function PlatformAdmin() {
                 ) : (
                   <button className="btn secondary" onClick={() => setSuspendingId(a.id)}><Ban size={13} /> Suspend</button>
                 )}
+                <button className="btn danger" onClick={() => deletePermanently(a.id, a.name)}>
+                  <Trash2 size={13} /> Delete permanently
+                </button>
               </div>
 
               {detailId === a.id && (
@@ -160,22 +180,57 @@ export default function PlatformAdmin() {
                         </div>
                       </div>
 
+                      {detail.billing_history.length > 0 && (
+                        <>
+                          <div className="section-title">Billing history</div>
+                          <table style={{ width: "100%", fontSize: 12, marginBottom: 14 }}>
+                            <thead>
+                              <tr className="muted" style={{ textAlign: "left" }}>
+                                <th style={{ paddingBottom: 4 }}>Payment ID</th>
+                                <th>Plan</th>
+                                <th>Amount</th>
+                                <th>Date</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {detail.billing_history.map((b) => (
+                                <tr key={b.payment_id}>
+                                  <td style={{ padding: "3px 0" }}>{b.payment_id}</td>
+                                  <td>{b.plan}</td>
+                                  <td>${(b.amount_cents / 100).toFixed(2)}</td>
+                                  <td>{new Date(b.paid_at).toLocaleDateString()}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </>
+                      )}
+
                       <div className="section-title">Manual plan override</div>
                       <p className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
                         For support gestures or deployments without Stripe configured - sets the plan/seat limit directly.
                       </p>
-                      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                        <select value={planForm.plan} onChange={(e) => setPlanForm({ ...planForm, plan: e.target.value })}>
-                          <option value="free">free</option>
-                          <option value="pro">pro</option>
-                          <option value="enterprise">enterprise</option>
-                        </select>
-                        <input type="number" min="1" value={planForm.seat_limit}
-                               onChange={(e) => setPlanForm({ ...planForm, seat_limit: e.target.value })}
-                               style={{ width: 90, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
-                        <button className="btn" onClick={savePlan}><Save size={13} /> Save</button>
-                        <button className="btn secondary" onClick={() => setDetailId(null)}>Close</button>
-                      </div>
+                      {!editingPlan ? (
+                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                          <span className="pill">{detail.plan}</span>
+                          <span className="muted" style={{ fontSize: 12.5 }}>{detail.seat_limit} seats</span>
+                          <button className="btn secondary" onClick={() => setEditingPlan(true)}>Edit</button>
+                          <button className="btn secondary" onClick={() => setDetailId(null)}>Close</button>
+                        </div>
+                      ) : (
+                        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                          <select value={planForm.plan} onChange={(e) => setPlanForm({ ...planForm, plan: e.target.value })}>
+                            <option value="free">free</option>
+                            <option value="pro">pro</option>
+                            <option value="enterprise">enterprise</option>
+                          </select>
+                          <input type="number" min="1" value={planForm.seat_limit}
+                                 onChange={(e) => setPlanForm({ ...planForm, seat_limit: e.target.value })}
+                                 style={{ width: 90, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
+                          <button className="btn" onClick={savePlan}><Save size={13} /> Save</button>
+                          <button className="btn secondary" onClick={() => setEditingPlan(false)}>Cancel</button>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>

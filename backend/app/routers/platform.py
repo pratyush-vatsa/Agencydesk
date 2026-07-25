@@ -50,6 +50,47 @@ def list_agencies(platform_user_id: str = Depends(get_platform_user_id), db: Ses
     return result
 
 
+@router.delete("/agencies/{agency_id}")
+def delete_agency_permanently(agency_id: str, platform_user_id: str = Depends(get_platform_user_id),
+                               db: Session = Depends(get_db)):
+    """
+    Permanently and irreversibly deletes an agency and everything that
+    belongs to it. Unlike suspend/unsuspend (reversible, no data touched),
+    this actually removes every row across every agency-scoped table.
+    Deletion order matters - child rows that reference another agency-
+    scoped table's own primary key have to go first, or the delete would
+    hit a foreign-key violation. There is deliberately no "are you sure"
+    prompt at this layer - that belongs in the UI, since this endpoint's
+    whole reason to exist is to actually delete on request.
+    """
+    agency = db.query(models.Agency).get(agency_id)
+    if not agency:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Agency not found")
+
+    # Deepest/most-dependent tables first, Agency itself last.
+    ordered_models = [
+        models.TeamMessagePollVote, models.TeamMessagePollOption, models.TeamMessagePoll,
+        models.TeamMessageReaction, models.TeamMessage,
+        models.DirectMessageReaction, models.DirectMessage,
+        models.IntakeSubmissionFile, models.IntakeFormSubmission, models.ProjectRequest,
+        models.FormRequest, models.IntakeForm,
+        models.ClientLogEntry, models.Notification,
+        models.TaskDependency, models.TimerSession, models.TimeEntry, models.FileAttachment, models.Comment,
+        models.RecurringTaskTemplate,
+        models.ProjectTemplateTaskDependency, models.ProjectTemplateTask, models.ProjectTemplate,
+        models.ProjectStandup, models.ProjectAssignment, models.Task, models.Project,
+        models.ClientMembership, models.Client,
+        models.Invite, models.SlackIntegration, models.WebhookSubscription, models.ApiKey, models.BillingReceipt,
+        models.AgencyMembership,
+    ]
+    for model in ordered_models:
+        db.query(model).filter(model.agency_id == agency_id).delete(synchronize_session=False)
+
+    db.delete(agency)
+    db.commit()
+    return {"status": "permanently deleted"}
+
+
 @router.post("/agencies/{agency_id}/suspend")
 def suspend_agency(agency_id: str, body: SuspendRequest,
                     platform_user_id: str = Depends(get_platform_user_id), db: Session = Depends(get_db)):
@@ -99,10 +140,16 @@ def get_agency_detail(agency_id: str, platform_user_id: str = Depends(get_platfo
         .filter(models.Project.agency_id == agency_id)
         .all()
     )
+    receipts = (
+        db.query(models.BillingReceipt)
+        .filter(models.BillingReceipt.agency_id == agency_id)
+        .order_by(models.BillingReceipt.created_at.desc())
+        .all()
+    )
 
     return {
         "id": agency.id, "name": agency.name, "plan": agency.plan, "seat_limit": agency.seat_limit,
-        "stripe_customer_id": agency.stripe_customer_id, "subscription_status": agency.subscription_status,
+        "stripe_connected": agency.stripe_customer_id is not None, "subscription_status": agency.subscription_status,
         "suspended": agency.suspended, "suspended_reason": agency.suspended_reason,
         "created_at": agency.created_at.isoformat(),
         "members": [
@@ -111,6 +158,15 @@ def get_agency_detail(agency_id: str, platform_user_id: str = Depends(get_platfo
         ],
         "clients": [{"id": c.id, "name": c.name} for c in clients],
         "projects": [{"id": p.id, "name": p.name, "client_name": client_name} for p, client_name in projects],
+        # Industry-standard billing summary - enough for an operator to
+        # answer "did this agency pay, when, for what plan" without
+        # exposing anything more invasive (no raw Stripe IDs, no card
+        # details, which AgencyDesk never stores anyway).
+        "billing_history": [
+            {"payment_id": r.receipt_number, "plan": r.plan, "amount_cents": r.amount_cents,
+             "currency": r.currency, "paid_at": r.created_at.isoformat(), "source": r.source}
+            for r in receipts
+        ],
     }
 
 

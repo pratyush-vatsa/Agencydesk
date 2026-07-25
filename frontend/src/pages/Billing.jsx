@@ -19,13 +19,17 @@ export default function Billing() {
   const [notice, setNotice] = useState("");
   const [busyPlan, setBusyPlan] = useState(null);
 
-  async function load() {
+  async function load(silent = false) {
     try {
       setStatus(await api.getBillingStatus(session.access_token));
       setReceipts(await api.listReceipts(session.access_token));
-    } catch (err) { setError(err.message); }
+    } catch (err) { if (!silent) setError(err.message); }
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    const interval = setInterval(() => load(true), 5000);
+    return () => clearInterval(interval);
+  }, []);
 
   async function viewReceipt(id) {
     try {

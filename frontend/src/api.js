@@ -13,7 +13,15 @@ async function request(path, { method = "GET", body, token, formData } = {}) {
   const data = isJson ? await res.json() : null;
   if (!res.ok) {
     const message = data?.detail ? (Array.isArray(data.detail) ? data.detail[0].msg : data.detail) : res.statusText;
-    throw new Error(message);
+    const error = new Error(message);
+    // Callers that need to distinguish "the server said no" from "the
+    // request itself never made it" (network blip, backend dev-server
+    // reload, DNS hiccup, etc.) read this - a fetch()-level failure never
+    // reaches this line at all, so those show up with no .status, which is
+    // exactly how the session-refresh loop tells a real 401 apart from a
+    // transient failure that shouldn't force a logout.
+    error.status = res.status;
+    throw error;
   }
   return data;
 }
@@ -154,6 +162,8 @@ export const api = {
     request(`/platform/agencies/${agencyId}/suspend`, { method: "POST", token: platformToken, body: { reason } }),
   unsuspendAgency: (platformToken, agencyId) =>
     request(`/platform/agencies/${agencyId}/unsuspend`, { method: "POST", token: platformToken }),
+  deleteAgencyPermanently: (platformToken, agencyId) =>
+    request(`/platform/agencies/${agencyId}`, { method: "DELETE", token: platformToken }),
   getPlatformStats: (platformToken) => request("/platform/stats", { token: platformToken }),
 
   // ---- subtasks & dependencies ----

@@ -5,7 +5,7 @@ import pyotp
 
 from .conftest import (
     client, auth_headers, login_and_select,
-    make_agency, make_user, make_agency_membership, make_client_company, make_project, db,
+    make_agency, make_user, make_agency_membership, make_client_company, make_project, make_task, db,
 )
 from app import models
 
@@ -332,6 +332,67 @@ def test_platform_agency_detail_returns_members_clients_and_projects():
     assert any(m["email"] == "admin@detailtest.dev" for m in body["members"])
     assert any(c["name"] == "Detail Client" for c in body["clients"])
     assert any(p["name"] == "Detail Project" for p in body["projects"])
+
+
+def test_platform_agency_detail_includes_scoped_billing_history_not_raw_stripe_id():
+    agency = make_agency("Billing Detail Agency")
+    admin = make_user("admin@billingdetailtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    operator = make_user("operator@billingdetailtest.dev")
+    d = db()
+    d.query(models.User).filter(models.User.id == operator).update({"is_superadmin": True})
+    d.query(models.Agency).filter(models.Agency.id == agency).update({"stripe_customer_id": "cus_secretlookingid"})
+    d.commit()
+    d.close()
+    login_token = client.post("/auth/login", json={"email": "operator@billingdetailtest.dev",
+                                                     "password": "password123"}).json()["login_token"]
+    platform_token = client.post("/platform/session", headers=auth_headers(login_token)).json()["platform_token"]
+
+    client.patch(f"/platform/agencies/{agency}/plan", json={"plan": "pro", "seat_limit": 15},
+                 headers=auth_headers(platform_token))
+
+    r = client.get(f"/platform/agencies/{agency}", headers=auth_headers(platform_token))
+    body = r.json()
+    assert "stripe_customer_id" not in body  # raw Stripe ID never exposed
+    assert body["stripe_connected"] is True  # boolean summary instead
+    assert len(body["billing_history"]) == 1
+    assert body["billing_history"][0]["plan"] == "pro"
+    assert body["billing_history"][0]["payment_id"].startswith("RCPT-")
+
+
+def test_platform_can_permanently_delete_an_agency():
+    agency = make_agency("Doomed Agency")
+    admin = make_user("admin@doomedtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency, "Doomed Client")
+    project = make_project(agency, client_co, name="Doomed Project")
+    make_task(agency, project, title="Doomed Task")
+
+    operator = make_user("operator@doomedtest.dev")
+    d = db()
+    d.query(models.User).filter(models.User.id == operator).update({"is_superadmin": True})
+    d.commit()
+    d.close()
+    login_token = client.post("/auth/login", json={"email": "operator@doomedtest.dev",
+                                                     "password": "password123"}).json()["login_token"]
+    platform_token = client.post("/platform/session", headers=auth_headers(login_token)).json()["platform_token"]
+
+    r = client.delete(f"/platform/agencies/{agency}", headers=auth_headers(platform_token))
+    assert r.status_code == 200
+    assert r.json()["status"] == "permanently deleted"
+
+    d = db()
+    assert d.query(models.Agency).get(agency) is None
+    assert d.query(models.Project).filter(models.Project.agency_id == agency).count() == 0
+    assert d.query(models.Task).filter(models.Task.agency_id == agency).count() == 0
+    assert d.query(models.Client).filter(models.Client.agency_id == agency).count() == 0
+    assert d.query(models.AgencyMembership).filter(models.AgencyMembership.agency_id == agency).count() == 0
+    d.close()
+
+    # The old admin's login for this agency is simply gone - not an error,
+    # just nothing left to select.
+    r = client.post("/auth/login", json={"email": "admin@doomedtest.dev", "password": "password123"})
+    assert r.json()["contexts"] == []
 
 
 def test_platform_can_manually_override_plan_and_seat_limit():
