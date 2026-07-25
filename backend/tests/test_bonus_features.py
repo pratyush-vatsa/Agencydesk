@@ -245,6 +245,36 @@ def test_branding_change_notifies_staff_and_clients():
                for n in client.get("/notifications", headers=auth_headers(client_token)).json())
 
 
+def test_superadmin_agency_detail_includes_every_signup_detail():
+    """A real gap: industry/company_size/website/phone/email_domain were
+    all collected at signup but none of them were ever exposed to the
+    superadmin's agency detail view."""
+    r = client.post("/signup", json={
+        "agency_name": "Full Detail Co", "name": "Founder", "email": "founder@fulldetailtest.dev",
+        "password": "password123", "accepted_tos": True,
+        "industry": "Marketing", "company_size": "11-50", "website": "https://fulldetailtest.dev",
+        "phone": "555-0177",
+    })
+    agency_id = r.json()["agency_id"]
+
+    operator = make_user("operator@fulldetailtest.dev")
+    d = db()
+    d.query(models.User).filter(models.User.id == operator).update({"is_superadmin": True})
+    d.commit()
+    d.close()
+    login_token = client.post("/auth/login", json={"email": "operator@fulldetailtest.dev",
+                                                     "password": "password123"}).json()["login_token"]
+    platform_token = client.post("/platform/session", headers=auth_headers(login_token)).json()["platform_token"]
+
+    r = client.get(f"/platform/agencies/{agency_id}", headers=auth_headers(platform_token))
+    body = r.json()
+    assert body["email_domain"] == "fulldetailtest.dev"
+    assert body["industry"] == "Marketing"
+    assert body["company_size"] == "11-50"
+    assert body["website"] == "https://fulldetailtest.dev"
+    assert body["phone"] == "555-0177"
+
+
 def test_superadmin_agency_detail_includes_branding():
     agency = make_agency("Superadmin Brand Agency")
     admin = make_user("admin@superadminbrandtest.dev")

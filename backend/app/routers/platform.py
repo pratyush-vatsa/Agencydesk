@@ -153,6 +153,10 @@ def get_agency_detail(agency_id: str, platform_user_id: str = Depends(get_platfo
         "stripe_connected": agency.stripe_customer_id is not None, "subscription_status": agency.subscription_status,
         "suspended": agency.suspended, "suspended_reason": agency.suspended_reason,
         "created_at": agency.created_at.isoformat(),
+        # Every detail collected at signup, fully visible to the operator -
+        # this was a real gap, none of it was exposed here before.
+        "email_domain": agency.email_domain, "industry": agency.industry,
+        "company_size": agency.company_size, "website": agency.website, "phone": agency.phone,
         "members": [
             {"user_id": u.id, "name": u.name, "email": u.email, "role": m.role.value, "status": m.status.value}
             for m, u in members

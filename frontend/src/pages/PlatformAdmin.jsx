@@ -30,9 +30,12 @@ export default function PlatformAdmin() {
   useEffect(() => {
     if (!platformToken) { navigate("/login"); return; }
     load();
-    const interval = setInterval(() => load(true), 5000);
+    const interval = setInterval(() => {
+      load(true);
+      if (detailId) refreshDetailSilently(detailId);
+    }, 5000);
     return () => clearInterval(interval);
-  }, [platformToken]);
+  }, [platformToken, detailId]);
 
   async function suspend(agencyId) {
     try {
@@ -71,6 +74,21 @@ export default function PlatformAdmin() {
       setDetail(d);
       setPlanForm({ plan: d.plan, seat_limit: d.seat_limit });
     } catch (err) { setError(err.message); }
+  }
+
+  async function refreshDetailSilently(agencyId) {
+    // Unlike openDetail, this never flashes the loading state and never
+    // resets an in-progress plan edit - it exists specifically so the
+    // detail panel picks up changes made elsewhere (e.g. the agency admin
+    // updating their own branding) without the operator needing to close
+    // and reopen it.
+    try {
+      const d = await api.getPlatformAgencyDetail(platformToken, agencyId);
+      setDetail(d);
+    } catch {
+      // A transient failure here shouldn't disrupt whatever the operator
+      // is currently looking at.
+    }
   }
 
   async function savePlan() {
@@ -157,6 +175,16 @@ export default function PlatformAdmin() {
                   {!detail && <p className="muted"><span className="spinner"></span>Loading detail...</p>}
                   {detail && (
                     <>
+                      <div className="section-title" style={{ marginTop: 0 }}>Agency details</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 18, fontSize: 12.5 }}>
+                        <div><span className="muted">Domain</span><br />{detail.email_domain || "—"}</div>
+                        <div><span className="muted">Industry</span><br />{detail.industry || "—"}</div>
+                        <div><span className="muted">Company size</span><br />{detail.company_size || "—"}</div>
+                        <div><span className="muted">Website</span><br />{detail.website || "—"}</div>
+                        <div><span className="muted">Phone</span><br />{detail.phone || "—"}</div>
+                        <div><span className="muted">Created</span><br />{new Date(detail.created_at).toLocaleDateString()}</div>
+                      </div>
+
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 20 }}>
                         <div>
                           <div className="section-title" style={{ marginTop: 0 }}>Staff</div>
