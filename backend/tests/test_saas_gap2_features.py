@@ -68,6 +68,18 @@ def test_client_invite_is_not_domain_restricted():
     assert r.status_code == 200
 
 
+def test_invite_email_is_always_lowercased():
+    agency = make_agency("Case Test Agency")
+    admin = make_user("admin@casetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    token = login_and_select("admin@casetest.dev", agency)
+
+    r = client.post("/invites", json={"email": "Rohan@CaseTest.dev", "role": "agency_member"},
+                     headers=auth_headers(token))
+    assert r.status_code == 200
+    assert r.json()["email"] == "rohan@casetest.dev"
+
+
 def test_agencies_without_a_domain_are_not_restricted():
     agency = make_agency("No Domain Agency")
     admin = make_user("admin@nodomaintest.dev")

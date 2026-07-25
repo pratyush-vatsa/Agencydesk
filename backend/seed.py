@@ -58,7 +58,7 @@ def make_user(email, name):
 
 
 # --- Agency 1: Pixel & Co ---------------------------------------------------
-pixel = models.Agency(name="Pixel & Co")
+pixel = models.Agency(name="Pixel & Co", email_domain="pixelco.dev")
 db.add(pixel)
 db.flush()
 
@@ -122,7 +122,7 @@ db.add(models.TimeEntry(agency_id=pixel.id, task_id=t3.id, user_id=pixel_member.
                          duration_minutes=90, note="Copy pass", date=date.today() - timedelta(days=2)))
 
 # --- Agency 2: Northwind Digital --------------------------------------------
-northwind = models.Agency(name="Northwind Digital")
+northwind = models.Agency(name="Northwind Digital", email_domain="northwind.dev")
 db.add(northwind)
 db.flush()
 

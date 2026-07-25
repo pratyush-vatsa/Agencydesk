@@ -1,8 +1,6 @@
-import { useEffect, useState } from "react";
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import { FolderKanban, Users, Mail, LogOut, ClipboardList, MessagesSquare, MessageCircle, ArrowLeft, CreditCard, ShieldCheck, Landmark, Plug } from "lucide-react";
 import { useAuth } from "../AuthContext";
-import { api } from "../api";
 import Logo from "./Logo";
 import NotificationBell from "./NotificationBell";
 
@@ -11,12 +9,8 @@ import NotificationBell from "./NotificationBell";
 // consistent, only the accent color shifts.
 export default function Shell({ children, accent = "teal" }) {
   const { session, logout, enterPlatform } = useAuth();
-  const [brandName, setBrandName] = useState("AgencyDesk");
-
-  useEffect(() => {
-    if (!session?.access_token) return;
-    api.getBranding(session.access_token).then((b) => setBrandName(b.brand_name)).catch(() => {});
-  }, [session?.agency_id]);
+  const brandName = session?.brand_name || "AgencyDesk";
+  const logoUrl = session?.logo_url;
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -37,7 +31,15 @@ export default function Shell({ children, accent = "teal" }) {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-top-row">
-          <div className="wordmark"><Logo size={22} /> {brandName}</div>
+          <div className="wordmark">
+            {logoUrl ? (
+              <img src={`${import.meta.env.VITE_API_URL || "http://localhost:8000"}${logoUrl}`}
+                   alt={brandName} style={{ height: 22, borderRadius: 4 }} />
+            ) : (
+              <Logo size={22} />
+            )}
+            {" "}{brandName}
+          </div>
           <NotificationBell />
         </div>
         <nav>

@@ -119,7 +119,7 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
           <div style={{ display: "flex", gap: 8 }}>
             <select required value={rAssignee} onChange={(e) => setRAssignee(e.target.value)} style={{ flex: 1 }}>
               <option value="">Assign to... (required)</option>
-              {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
+              {members.filter((m) => m.status === "active" || m.status === "standby").map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
             </select>
             <button className="btn secondary"><Plus size={13} /> Add</button>
           </div>

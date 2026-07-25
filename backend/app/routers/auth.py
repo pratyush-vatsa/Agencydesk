@@ -143,7 +143,8 @@ def select_context(
         token = create_session_token(user_id=user_id, agency_id=agency.id, role=m.role.value, name=user.name)
         return schemas.SessionResponse(access_token=token, role=m.role.value,
                                         agency_id=agency.id, agency_name=agency.name, name=user.name,
-                                        user_id=user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled)
+                                        user_id=user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled,
+                                        brand_name=(agency.brand_name or agency.name), logo_url=agency.logo_url)
 
     elif body.kind == "client":
         if not body.client_id:
@@ -164,7 +165,8 @@ def select_context(
                                       client_id=body.client_id, name=user.name)
         return schemas.SessionResponse(access_token=token, role="client_user",
                                         agency_id=agency.id, agency_name=agency.name,
-                                        client_id=body.client_id, name=user.name, user_id=user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled)
+                                        client_id=body.client_id, name=user.name, user_id=user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled,
+                                        brand_name=(agency.brand_name or agency.name), logo_url=agency.logo_url)
     else:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "kind must be 'agency' or 'client'")
 
@@ -192,7 +194,8 @@ def refresh_session(session: SessionContext = Depends(get_session), db: Session 
                                       client_id=session.client_id, name=user.name)
         return schemas.SessionResponse(access_token=token, role="client_user", agency_id=agency.id,
                                         agency_name=agency.name, client_id=session.client_id,
-                                        name=user.name, user_id=session.user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled)
+                                        name=user.name, user_id=session.user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled,
+                                        brand_name=(agency.brand_name or agency.name), logo_url=agency.logo_url)
 
     m = (
         db.query(models.AgencyMembership)
@@ -205,7 +208,8 @@ def refresh_session(session: SessionContext = Depends(get_session), db: Session 
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This access has been revoked")
     token = create_session_token(user_id=session.user_id, agency_id=agency.id, role=m.role.value, name=user.name)
     return schemas.SessionResponse(access_token=token, role=m.role.value, agency_id=agency.id,
-                                    agency_name=agency.name, name=user.name, user_id=session.user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled)
+                                    agency_name=agency.name, name=user.name, user_id=session.user_id, is_superadmin=user.is_superadmin, totp_enabled=user.totp_enabled,
+                                        brand_name=(agency.brand_name or agency.name), logo_url=agency.logo_url)
 
 
 # ---- password reset ----

@@ -238,7 +238,7 @@ def notify_comment_posted(db: Session, *, agency_id: str, task, project, author,
                 title=f"{author.name} commented on \"{task.title}\"",
                 project_id=project.id, task_id=task.id, detail=detail)
 
-    if visibility == models.Visibility.client_visible:
+    if task.visibility == models.Visibility.client_visible and visibility == models.Visibility.client_visible:
         for uid in _client_contact_user_ids(db, project.client_id):
             if uid == actor_user_id:
                 continue

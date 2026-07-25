@@ -41,6 +41,8 @@ class SessionResponse(BaseModel):
     user_id: str
     is_superadmin: bool = False
     totp_enabled: bool = False
+    brand_name: Optional[str] = None
+    logo_url: Optional[str] = None
 
 
 # ---- invites ----

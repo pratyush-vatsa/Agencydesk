@@ -57,6 +57,25 @@ def test_internal_comment_on_a_visible_task_is_hidden_from_client():
     assert bodies == ["hey client, all good"]
 
 
+def test_client_never_notified_about_a_comment_on_an_internal_task_even_if_comment_claims_client_visible():
+    """A real bug: the notification only checked the COMMENT's own
+    visibility flag, not whether the TASK itself was even visible to the
+    client - so marking a comment 'client_visible' on an INTERNAL task
+    fired a dangling notification pointing at something the client could
+    never actually open. No data ever leaked (the task/comment fetch was
+    always correctly gated), but the notification itself was wrong."""
+    agency, admin, client_co, project, internal_task, visible_task = _setup()
+
+    admin_token = login_and_select("admin@leaktest.dev", agency)
+    client.post(f"/tasks/{internal_task}/comments",
+                json={"body": "oops, marked client visible by mistake", "visibility": "client_visible"},
+                headers=auth_headers(admin_token))
+
+    client_token = login_and_select("client@leaktest.dev", agency, kind="client", client_id=client_co)
+    notifs = client.get("/notifications", headers=auth_headers(client_token)).json()
+    assert not any(n["type"] == "comment_posted" for n in notifs)
+
+
 def test_client_comment_is_always_forced_client_visible_even_if_they_claim_internal():
     agency, admin, client_co, project, internal_task, visible_task = _setup()
     client_token = login_and_select("client@leaktest.dev", agency, kind="client", client_id=client_co)

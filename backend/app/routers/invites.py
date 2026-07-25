@@ -33,6 +33,13 @@ def create_or_resend_invite(
     if body.role == "client_user" and not body.client_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "client_id required for client_user invites")
 
+    # Emails are case-insensitive everywhere else in the system (login,
+    # existing-user lookups) - normalizing here too means an invite to
+    # "Rohan@Axxela.in" and a login as "rohan@axxela.in" are recognized as
+    # the same address, and the domain-match check below isn't fooled by
+    # case differences either.
+    body.email = body.email.lower()
+
     agency = db.query(models.Agency).get(session.agency_id)
 
     if body.role in ("agency_admin", "agency_member"):
