@@ -133,13 +133,14 @@ Do these roughly in order — some build on earlier ones.
 
 ### 6.6 — Recurring tasks + standups
 1. On a project board, click **Automations**
-2. Add a recurring task — notice it requires you to pick an assignee
-3. Add a standup — notice it requires a meeting link
-4. Both notify the relevant people immediately, and both only ever have Add/Delete (no pause)
+2. Add a recurring task — the assignee dropdown only shows people already on the project's team (add them via the Team panel first if they're not there yet)
+3. Notice a real task is created immediately — go check the project board, it's already sitting there, fully trackable (status, time log, everything) even before the schedule ever fires
+4. Add a standup — leave the meeting link blank and see a real, working link get generated automatically (same link every time this project's standup happens - it's persistent, not regenerated)
+5. Both notify the relevant people immediately, and both only ever have Add/Delete (no pause)
 
 ### 6.7 — Chat: team chat and private messages
-1. Sidebar → **Team chat** — post a message, attach a file/image, add a poll, react with an emoji
-2. Sidebar → **Private messages** — start a 1:1 conversation with a colleague; try attaching a file and reacting
+1. Open a project → **Team chat** button (only visible if you're on that project's team) → post a message, attach a file/image, add a poll, react with an emoji. Only staff assigned to that specific project can see or join - a different project has a completely separate chat.
+2. Sidebar → **Private messages** — start a 1:1 conversation with any colleague; try attaching a file and reacting
 
 ### 6.8 — 2FA
 1. **Security settings** → **Set up 2FA** → scan the real QR code with Google Authenticator/Authy → enter the code to confirm
@@ -219,7 +220,7 @@ cd backend
 source venv/bin/activate
 DATABASE_URL=postgresql://postgres:postgres@localhost/agencydesk_test pytest tests/ -v
 ```
-Expect `114 passed`.
+Expect `151 passed`.
 
 ---
 
