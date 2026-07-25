@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..database import get_db
 from ..deps import require_agency_admin, get_session, SessionContext
+from ..notifications import notify_branding_changed
 
 router = APIRouter(prefix="/agency/branding", tags=["branding"])
 
@@ -32,6 +33,8 @@ def set_brand_name(body: BrandingUpdate, session: SessionContext = Depends(requi
     agency = db.query(models.Agency).get(session.agency_id)
     agency.brand_name = body.brand_name
     db.commit()
+    notify_branding_changed(db, agency_id=session.agency_id, actor_user_id=session.user_id, change_description="name")
+    db.commit()
     return {"brand_name": agency.brand_name or agency.name}
 
 
@@ -53,6 +56,8 @@ def upload_logo(file: UploadFile = File(...), session: SessionContext = Depends(
     agency = db.query(models.Agency).get(session.agency_id)
     agency.logo_url = f"/agency/branding/logo/{session.agency_id}/{stored_name}"
     db.commit()
+    notify_branding_changed(db, agency_id=session.agency_id, actor_user_id=session.user_id, change_description="logo")
+    db.commit()
     return {"logo_url": agency.logo_url}
 
 
@@ -68,5 +73,7 @@ def get_logo(agency_id: str, filename: str):
 def remove_logo(session: SessionContext = Depends(require_agency_admin), db: Session = Depends(get_db)):
     agency = db.query(models.Agency).get(session.agency_id)
     agency.logo_url = None
+    db.commit()
+    notify_branding_changed(db, agency_id=session.agency_id, actor_user_id=session.user_id, change_description="logo (removed)")
     db.commit()
     return {"status": "removed"}

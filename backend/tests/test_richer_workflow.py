@@ -148,6 +148,64 @@ def test_delete_project_cascades_everything_and_notifies_unassigned_members():
     assert any(n["type"] == "project_deleted" for n in notifs)
 
 
+def test_creating_a_project_notifies_the_client():
+    agency = make_agency("Agency")
+    admin = make_user("admin@newprojnotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    contact = make_user("contact@newprojnotiftest.dev")
+    make_client_membership(contact, client_co, agency)
+    token = login_and_select("admin@newprojnotiftest.dev", agency)
+
+    r = client.post("/projects", json={"name": "Brand New Project", "client_id": client_co},
+                     headers=auth_headers(token))
+    assert r.status_code == 200
+
+    client_token = login_and_select("contact@newprojnotiftest.dev", agency, kind="client", client_id=client_co)
+    notifs = client.get("/notifications", headers=auth_headers(client_token)).json()
+    assert any(n["type"] == "project_created" for n in notifs)
+
+
+def test_deleting_a_project_notifies_the_client_too():
+    agency = make_agency("Agency")
+    admin = make_user("admin@projdelclienttest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    contact = make_user("contact@projdelclienttest.dev")
+    make_client_membership(contact, client_co, agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@projdelclienttest.dev", agency)
+
+    client.delete(f"/projects/{project}", headers=auth_headers(token))
+
+    client_token = login_and_select("contact@projdelclienttest.dev", agency, kind="client", client_id=client_co)
+    notifs = client.get("/notifications", headers=auth_headers(client_token)).json()
+    assert any(n["type"] == "project_deleted" for n in notifs)
+
+
+def test_unassigning_a_member_from_a_project_notifies_them():
+    agency = make_agency("Agency")
+    admin = make_user("admin@unassignnotiftest.dev")
+    member = make_user("member@unassignnotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@unassignnotiftest.dev", agency)
+
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+
+    r = client.delete(f"/projects/{project}/assignments/{member}", headers=auth_headers(token))
+    assert r.status_code == 200
+
+    member_token = login_and_select("member@unassignnotiftest.dev", agency)
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert any(n["type"] == "unassigned_from_project" for n in notifs)
+
+
 def test_changing_project_due_date_notifies_client_and_admin():
     agency = make_agency("Agency")
     admin = make_user("admin@duedatetest.dev")

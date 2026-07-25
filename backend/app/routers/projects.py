@@ -8,6 +8,7 @@ from ..access import ensure_project_assignment
 from ..notifications import (
     notify_project_created, notify_project_member_assigned, notify_member_put_on_standby,
     notify_project_due_date_changed, notify_task_due_date_changed, notify_project_deleted,
+    notify_unassigned_from_project,
 )
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -208,6 +209,10 @@ def unassign_member(project_id: str, user_id: str, session: SessionContext = Dep
         ))
 
     db.commit()
+    notify_unassigned_from_project(db, agency_id=session.agency_id, project_name=project.name,
+                                    member_user_id=user_id, actor_user_id=session.user_id,
+                                    tasks_reopened=len(affected_tasks))
+    db.commit()
     return {"status": "unassigned", "tasks_reopened": len(affected_tasks)}
 
 
@@ -291,6 +296,7 @@ def delete_project(project_id: str, session: SessionContext = Depends(require_ag
     """
     project = _get_project_or_404(db, session, project_id)
     project_name = project.name
+    client_id = project.client_id
 
     member_ids = {
         r[0] for r in db.query(models.ProjectAssignment.user_id)
@@ -324,6 +330,6 @@ def delete_project(project_id: str, session: SessionContext = Depends(require_ag
     db.commit()
 
     notify_project_deleted(db, agency_id=session.agency_id, project_name=project_name,
-                            member_ids=member_ids, actor_user_id=session.user_id)
+                            member_ids=member_ids, client_id=client_id, actor_user_id=session.user_id)
     db.commit()
     return {"status": "deleted", "unassigned_count": len(member_ids)}

@@ -149,6 +149,7 @@ def get_agency_detail(agency_id: str, platform_user_id: str = Depends(get_platfo
 
     return {
         "id": agency.id, "name": agency.name, "plan": agency.plan, "seat_limit": agency.seat_limit,
+        "brand_name": agency.brand_name or agency.name, "logo_url": agency.logo_url,
         "stripe_connected": agency.stripe_customer_id is not None, "subscription_status": agency.subscription_status,
         "suspended": agency.suspended, "suspended_reason": agency.suspended_reason,
         "created_at": agency.created_at.isoformat(),

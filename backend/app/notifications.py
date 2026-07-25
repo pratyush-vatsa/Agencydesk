@@ -260,7 +260,8 @@ def notify_timer_started(db: Session, *, agency_id: str, task, project, actor_us
             project_id=project.id, task_id=task.id, detail={"actor": actor, "task": task.title})
 
 
-def notify_project_deleted(db: Session, *, agency_id: str, project_name: str, member_ids: set, actor_user_id: str):
+def notify_project_deleted(db: Session, *, agency_id: str, project_name: str, member_ids: set,
+                            client_id: str, actor_user_id: str):
     actor = _name(db, actor_user_id)
     for uid in member_ids:
         if uid == actor_user_id:
@@ -268,6 +269,19 @@ def notify_project_deleted(db: Session, *, agency_id: str, project_name: str, me
         _create(db, agency_id=agency_id, user_id=uid, type="project_deleted",
                 title=f"{actor} deleted the project \"{project_name}\" - you've been unassigned from it",
                 detail={"actor": actor, "project": project_name})
+
+    for uid in _client_contact_user_ids(db, client_id):
+        _create(db, agency_id=agency_id, user_id=uid, type="project_deleted",
+                title=f"The project \"{project_name}\" has been removed",
+                detail={"project": project_name})
+
+
+def notify_unassigned_from_project(db: Session, *, agency_id: str, project_name: str, member_user_id: str,
+                                    actor_user_id: str, tasks_reopened: int):
+    actor = _name(db, actor_user_id)
+    detail = {"actor": actor, "project": project_name, "tasks_reopened": tasks_reopened}
+    _create(db, agency_id=agency_id, user_id=member_user_id, type="unassigned_from_project",
+            title=f"{actor} removed you from \"{project_name}\"", detail=detail)
 
 
 def notify_task_due_tomorrow(db: Session, *, agency_id: str, task, project):
@@ -285,6 +299,10 @@ def notify_project_created(db: Session, *, agency_id: str, project, actor_user_i
     actor = _name(db, actor_user_id)
     notify_admins(db, agency_id=agency_id, title=f"New project: \"{project.name}\"",
                   project_id=project.id, exclude_user_id=actor_user_id, detail={"actor": actor})
+    for uid in _client_contact_user_ids(db, project.client_id):
+        _create(db, agency_id=agency_id, user_id=uid, type="project_created",
+                title=f"A new project has been started: \"{project.name}\"",
+                project_id=project.id, detail={"project": project.name})
     post_to_slack(db, agency_id=agency_id, text=f"\U0001F680 New project created: *{project.name}*")
     dispatch_event(db, agency_id=agency_id, event_type="project.created",
                    data={"project_id": project.id, "name": project.name})
@@ -586,17 +604,59 @@ def notify_agency_closed_last_admin_left(db: Session, *, agency_id: str, client_
                     detail={"reason": "last admin account deleted"})
 
 
+def notify_branding_changed(db: Session, *, agency_id: str, actor_user_id: str, change_description: str):
+    """
+    Reaches every active agency staff member and every client contact of
+    this agency - branding is one of the few things genuinely visible to
+    everyone signed into the agency at once, so everyone hears about it
+    changing, not just admins.
+    """
+    actor = _name(db, actor_user_id)
+    title = f"{actor} updated the agency's {change_description}"
+    detail = {"actor": actor, "change": change_description}
+
+    staff_ids = {
+        r[0] for r in db.query(models.AgencyMembership.user_id)
+        .filter(models.AgencyMembership.agency_id == agency_id,
+                models.AgencyMembership.status != models.MembershipStatus.removed)
+        .all()
+    }
+    for uid in staff_ids:
+        if uid == actor_user_id:
+            continue
+        _create(db, agency_id=agency_id, user_id=uid, type="branding_changed", title=title, detail=detail)
+
+    client_ids = [r[0] for r in db.query(models.Client.id).filter(models.Client.agency_id == agency_id).all()]
+    for client_id in client_ids:
+        for uid in _client_contact_user_ids(db, client_id):
+            _create(db, agency_id=agency_id, user_id=uid, type="branding_changed", title=title, detail=detail)
+
+
 # ---- client / team messaging ----
 
 def notify_client_message(db: Session, *, agency_id: str, client_id: str, sender_is_client: bool,
                            sender_name: str, actor_user_id: str, body_text: str = "",
                            conversation_label: str = "General"):
-    detail = {"actor": sender_name, "message": body_text[:140], "conversation": conversation_label}
-    title = f"New message from {sender_name} ({conversation_label})"
+    """
+    The notification title itself has to follow the same masking rule as
+    the message content does - a client never learns which specific staff
+    member sent something, even via the notification headline. "Agency
+    Team sent you a message" is the generic form used whenever the sender
+    is staff; the real name is only ever used in the admin-facing
+    direction (a client messaging in), since staff always see real names.
+    """
     if sender_is_client:
+        title = f"New message from {sender_name} ({conversation_label})"
+        detail = {"actor": sender_name, "message": body_text[:140], "conversation": conversation_label}
         notify_admins(db, agency_id=agency_id, title=title, exclude_user_id=actor_user_id, detail=detail)
     else:
+        title = f"Agency Team sent you a message ({conversation_label})"
+        # The detail payload is returned raw to whoever fetches their own
+        # notifications - masking only the title and leaving the real name
+        # sitting in "detail.actor" would defeat the whole point.
+        client_facing_detail = {"actor": "Agency Team", "message": body_text[:140], "conversation": conversation_label}
         for uid in _client_contact_user_ids(db, client_id):
             if uid == actor_user_id:
                 continue
-            _create(db, agency_id=agency_id, user_id=uid, type="client_message", title=title, detail=detail)
+            _create(db, agency_id=agency_id, user_id=uid, type="client_message", title=title,
+                    detail=client_facing_detail)

@@ -2,8 +2,9 @@
 same tenant-isolation bar as everything else."""
 from .conftest import (
     client, auth_headers, login_and_select,
-    make_agency, make_user, make_agency_membership, make_client_company, make_client_membership, make_project,
+    make_agency, make_user, make_agency_membership, make_client_company, make_client_membership, make_project, db,
 )
+from app import models
 
 
 def test_task_assignment_creates_a_notification_for_the_assignee():
@@ -220,6 +221,70 @@ def test_client_log_threads_are_strictly_separated_per_conversation():
     assert [e["body"] for e in general if e["type"] == "message"] == ["General message"]
     assert [e["body"] for e in thread_a if e["type"] == "message"] == ["About the website"]
     assert [e["body"] for e in thread_b if e["type"] == "message"] == ["About the logo"]
+
+
+def test_branding_change_notifies_staff_and_clients():
+    agency = make_agency("Notify Brand Agency")
+    admin = make_user("admin@brandnotiftest.dev")
+    member = make_user("member@brandnotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    contact = make_user("contact@brandnotiftest.dev")
+    make_client_membership(contact, client_co, agency)
+    token = login_and_select("admin@brandnotiftest.dev", agency)
+
+    client.put("/agency/branding", json={"brand_name": "New Brand"}, headers=auth_headers(token))
+
+    member_token = login_and_select("member@brandnotiftest.dev", agency)
+    assert any(n["type"] == "branding_changed"
+               for n in client.get("/notifications", headers=auth_headers(member_token)).json())
+
+    client_token = login_and_select("contact@brandnotiftest.dev", agency, kind="client", client_id=client_co)
+    assert any(n["type"] == "branding_changed"
+               for n in client.get("/notifications", headers=auth_headers(client_token)).json())
+
+
+def test_superadmin_agency_detail_includes_branding():
+    agency = make_agency("Superadmin Brand Agency")
+    admin = make_user("admin@superadminbrandtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    token = login_and_select("admin@superadminbrandtest.dev", agency)
+    client.put("/agency/branding", json={"brand_name": "Visible To Superadmin"}, headers=auth_headers(token))
+
+    operator = make_user("operator@superadminbrandtest.dev")
+    d = db()
+    d.query(models.User).filter(models.User.id == operator).update({"is_superadmin": True})
+    d.commit()
+    d.close()
+    login_token = client.post("/auth/login", json={"email": "operator@superadminbrandtest.dev",
+                                                     "password": "password123"}).json()["login_token"]
+    platform_token = client.post("/platform/session", headers=auth_headers(login_token)).json()["platform_token"]
+
+    r = client.get(f"/platform/agencies/{agency}", headers=auth_headers(platform_token))
+    assert r.json()["brand_name"] == "Visible To Superadmin"
+
+
+def test_client_message_notification_masks_staff_name_in_title_and_detail():
+    """The real gap: the read endpoint was already masked, but the
+    notification's title AND its raw detail payload both still leaked the
+    real staff name directly to the client."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@notifmasktest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    contact = make_user("contact@notifmasktest.dev")
+    make_client_membership(contact, client_co, agency)
+
+    admin_token = login_and_select("admin@notifmasktest.dev", agency)
+    client.post(f"/clients/{client_co}/log", json={"body": "Hello from staff"}, headers=auth_headers(admin_token))
+
+    client_token = login_and_select("contact@notifmasktest.dev", agency, kind="client", client_id=client_co)
+    notifs = client.get("/notifications", headers=auth_headers(client_token)).json()
+    msg_notif = next(n for n in notifs if n["type"] == "client_message")
+    assert "Agency Team" in msg_notif["title"]
+    assert "admin@notifmasktest" not in str(msg_notif) and "Test User" not in msg_notif["detail"].get("actor", "")
+    assert msg_notif["detail"]["actor"] == "Agency Team"
 
 
 def test_client_message_notification_names_the_conversation():
