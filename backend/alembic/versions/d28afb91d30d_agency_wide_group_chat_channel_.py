@@ -1,8 +1,8 @@
-"""client contact details, invite preview endpoint
+"""agency-wide group chat channel alongside per-project chat
 
-Revision ID: f68c9715d46d
+Revision ID: d28afb91d30d
 Revises: 
-Create Date: 2026-07-25 18:37:06.992903
+Create Date: 2026-07-25 19:14:44.177422
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'f68c9715d46d'
+revision: str = 'd28afb91d30d'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -400,7 +400,7 @@ def upgrade() -> None:
     op.create_table('team_messages',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('project_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('project_id', sa.UUID(as_uuid=False), nullable=True),
     sa.Column('author_user_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('body', sa.Text(), nullable=True),
     sa.Column('attachment_url', sa.String(), nullable=True),

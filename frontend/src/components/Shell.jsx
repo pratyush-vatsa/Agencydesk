@@ -1,5 +1,5 @@
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
-import { FolderKanban, Users, Mail, LogOut, ClipboardList, MessageCircle, ArrowLeft, CreditCard, ShieldCheck, Landmark, Plug, User } from "lucide-react";
+import { FolderKanban, Users, Mail, LogOut, ClipboardList, MessageCircle, MessagesSquare, ArrowLeft, CreditCard, ShieldCheck, Landmark, Plug, User } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import Logo from "./Logo";
 import NotificationBell from "./NotificationBell";
@@ -48,6 +48,9 @@ export default function Shell({ children, accent = "teal" }) {
           </NavLink>
           {session?.role !== "client_user" && (
             <>
+              <NavLink to="/team-chat" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
+                <MessagesSquare size={16} /> Team chat
+              </NavLink>
               <NavLink to="/direct-messages" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
                 <MessageCircle size={16} /> Private messages
               </NavLink>

@@ -102,7 +102,11 @@ export default function TeamChat() {
       <div className="top-row">
         <div>
           <h1>Team chat{project ? `: ${project.name}` : ""}</h1>
-          <p className="muted" style={{ marginTop: 6 }}>Only staff assigned to this project can see this - not visible to any client.</p>
+          <p className="muted" style={{ marginTop: 6 }}>
+            {projectId
+              ? "Only staff assigned to this project can see this - not visible to any client."
+              : "Every active member of your agency is in this channel automatically - not visible to any client."}
+          </p>
         </div>
         <Link to="/direct-messages" className="btn secondary"><MessageCircle size={15} /> Private messages</Link>
       </div>

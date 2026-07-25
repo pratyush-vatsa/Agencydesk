@@ -40,6 +40,7 @@ function AppRoutes() {
       <Route path="/clients" element={<RequireSession><ClientsAndInvites /></RequireSession>} />
       <Route path="/team" element={<RequireSession><Team /></RequireSession>} />
       <Route path="/intake-forms" element={<RequireSession><IntakeForms /></RequireSession>} />
+      <Route path="/team-chat" element={<RequireSession><TeamChat /></RequireSession>} />
       <Route path="/projects/:projectId/chat" element={<RequireSession><TeamChat /></RequireSession>} />
       <Route path="/direct-messages" element={<RequireSession><DirectMessages /></RequireSession>} />
       <Route path="/billing" element={<RequireSession><Billing /></RequireSession>} />

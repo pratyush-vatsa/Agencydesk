@@ -44,6 +44,15 @@ def _check_project_access(db: Session, session: SessionContext, project_id: str)
     return project
 
 
+def _agency_member_ids(db: Session, agency_id: str) -> set:
+    return {
+        r[0] for r in db.query(models.AgencyMembership.user_id)
+        .filter(models.AgencyMembership.agency_id == agency_id,
+                models.AgencyMembership.status != models.MembershipStatus.removed)
+        .all()
+    }
+
+
 def _project_member_ids(db: Session, project_id: str) -> set:
     return {
         r[0] for r in db.query(models.ProjectAssignment.user_id)
@@ -123,6 +132,109 @@ def _enrich_messages(db: Session, session: SessionContext, rows) -> list[dict]:
             }
         out.append(entry)
     return out
+
+
+@router.get("/team/chat")
+def list_agency_messages(session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+    """
+    The agency-wide channel - every active staff member sees this
+    automatically the moment they're active in the agency, no separate
+    'join' step and no per-message project check needed (project_id IS
+    NULL is exactly what marks a message as belonging to this channel
+    rather than a specific project's).
+    """
+    rows = (
+        db.query(models.TeamMessage, models.User)
+        .join(models.User, models.TeamMessage.author_user_id == models.User.id)
+        .filter(models.TeamMessage.agency_id == session.agency_id, models.TeamMessage.project_id.is_(None))
+        .order_by(models.TeamMessage.created_at)
+        .limit(200)
+        .all()
+    )
+    return _enrich_messages(db, session, rows)
+
+
+@router.post("/team/chat")
+def post_agency_message(body: TeamMessageIn, session: SessionContext = Depends(require_agency_staff),
+                         db: Session = Depends(get_db)):
+    msg = models.TeamMessage(agency_id=session.agency_id, project_id=None,
+                              author_user_id=session.user_id, body=body.body)
+    db.add(msg)
+    db.commit()
+
+    author = db.query(models.User).get(session.user_id)
+    notify_team_message_posted(db, agency_id=session.agency_id, project_id=None,
+                                member_ids=_agency_member_ids(db, session.agency_id),
+                                author_name=author.name, actor_user_id=session.user_id, preview=body.body)
+    db.commit()
+    return {"status": "posted", "id": msg.id}
+
+
+@router.post("/team/chat/upload")
+def post_agency_message_with_attachment(
+    file: UploadFile = File(...), caption: str = Form(""),
+    session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db),
+):
+    contents = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "File too large (max 25MB)")
+
+    chat_dir = os.path.join(STORAGE_ROOT, session.agency_id, "team-chat", "agency")
+    os.makedirs(chat_dir, exist_ok=True)
+    stored_name = f"{uuid.uuid4().hex}_{file.filename}"
+    with open(os.path.join(chat_dir, stored_name), "wb") as out:
+        out.write(contents)
+
+    msg = models.TeamMessage(
+        agency_id=session.agency_id, project_id=None, author_user_id=session.user_id, body=caption or None,
+        attachment_url=f"/team/chat/attachments/{stored_name}",
+        attachment_filename=file.filename, attachment_content_type=file.content_type,
+    )
+    db.add(msg)
+    db.commit()
+
+    author = db.query(models.User).get(session.user_id)
+    notify_team_message_posted(db, agency_id=session.agency_id, project_id=None,
+                                member_ids=_agency_member_ids(db, session.agency_id),
+                                author_name=author.name, actor_user_id=session.user_id,
+                                preview=caption or f"sent {file.filename}")
+    db.commit()
+    return {"status": "posted", "id": msg.id}
+
+
+@router.get("/team/chat/attachments/{filename}")
+def get_agency_chat_attachment(filename: str, session: SessionContext = Depends(require_agency_staff)):
+    path = os.path.join(STORAGE_ROOT, session.agency_id, "team-chat", "agency", filename)
+    if not os.path.isfile(path):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    return FileResponse(path)
+
+
+@router.post("/team/chat/poll")
+def create_agency_poll_message(body: PollCreate, session: SessionContext = Depends(require_agency_staff),
+                                db: Session = Depends(get_db)):
+    if len(body.options) < 2:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A poll needs at least 2 options")
+
+    msg = models.TeamMessage(agency_id=session.agency_id, project_id=None,
+                              author_user_id=session.user_id, body=None)
+    db.add(msg)
+    db.flush()
+
+    poll = models.TeamMessagePoll(agency_id=session.agency_id, message_id=msg.id, question=body.question)
+    db.add(poll)
+    db.flush()
+    for i, text in enumerate(body.options):
+        db.add(models.TeamMessagePollOption(agency_id=session.agency_id, poll_id=poll.id, text=text, sort_order=i))
+    db.commit()
+
+    author = db.query(models.User).get(session.user_id)
+    notify_team_message_posted(db, agency_id=session.agency_id, project_id=None,
+                                member_ids=_agency_member_ids(db, session.agency_id),
+                                author_name=author.name, actor_user_id=session.user_id,
+                                preview=f"started a poll: {body.question}")
+    db.commit()
+    return {"status": "posted", "id": msg.id, "poll_id": poll.id}
 
 
 @router.get("/projects/{project_id}/chat")
@@ -237,7 +349,8 @@ def vote_on_poll(poll_id: str, body: VoteRequest, session: SessionContext = Depe
     if not poll:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Poll not found")
     message = db.query(models.TeamMessage).get(poll.message_id)
-    _check_project_access(db, session, message.project_id)
+    if message.project_id:
+        _check_project_access(db, session, message.project_id)
 
     option = db.query(models.TeamMessagePollOption).filter(
         models.TeamMessagePollOption.id == body.option_id, models.TeamMessagePollOption.poll_id == poll_id
@@ -266,7 +379,8 @@ def toggle_reaction(message_id: str, body: ReactionRequest, session: SessionCont
                                                     models.TeamMessage.agency_id == session.agency_id).first()
     if not message:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found")
-    _check_project_access(db, session, message.project_id)
+    if message.project_id:
+        _check_project_access(db, session, message.project_id)
 
     existing = (
         db.query(models.TeamMessageReaction)

@@ -72,8 +72,9 @@ export const api = {
   changeMemberRole: (token, userId, role) =>
     request(`/team/members/${userId}/role`, { method: "PATCH", token, body: { role } }),
 
-  listTeamChat: (token, projectId) => request(`/projects/${projectId}/chat`, { token }),
-  postTeamChat: (token, projectId, body) => request(`/projects/${projectId}/chat`, { method: "POST", token, body: { body } }),
+  listTeamChat: (token, projectId) => request(projectId ? `/projects/${projectId}/chat` : "/team/chat", { token }),
+  postTeamChat: (token, projectId, body) =>
+    request(projectId ? `/projects/${projectId}/chat` : "/team/chat", { method: "POST", token, body: { body } }),
 
   listNotifications: (token) => request("/notifications", { token }),
   unreadNotificationCount: (token) => request("/notifications/unread-count", { token }),
@@ -266,15 +267,17 @@ export const api = {
   toggleDirectMessageReaction: (token, messageId, emoji) =>
     request(`/direct-messages/${messageId}/reactions?emoji=${encodeURIComponent(emoji)}`, { method: "POST", token }),
 
-  // ---- rich team (group) chat, per-project ----
+  // ---- rich team (group) chat, per-project or agency-wide ----
   sendTeamMessageWithAttachment: (token, projectId, fileObj, caption) => {
     const fd = new FormData();
     fd.append("file", fileObj);
     fd.append("caption", caption || "");
-    return request(`/projects/${projectId}/chat/upload`, { method: "POST", token, formData: fd });
+    return request(projectId ? `/projects/${projectId}/chat/upload` : "/team/chat/upload",
+                    { method: "POST", token, formData: fd });
   },
   createTeamPoll: (token, projectId, question, options) =>
-    request(`/projects/${projectId}/chat/poll`, { method: "POST", token, body: { question, options } }),
+    request(projectId ? `/projects/${projectId}/chat/poll` : "/team/chat/poll",
+            { method: "POST", token, body: { question, options } }),
   voteOnTeamPoll: (token, pollId, optionId) =>
     request(`/team-chat/polls/${pollId}/vote`, { method: "POST", token, body: { option_id: optionId } }),
   toggleTeamMessageReaction: (token, messageId, emoji) =>

@@ -6,6 +6,65 @@ from .conftest import (
 from app import models
 
 
+def test_agency_wide_chat_is_visible_to_every_active_staff_member_automatically():
+    """Item 27: a group chat automatically including every agency member -
+    no separate join needed, and a brand new member sees it immediately
+    upon joining."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@agencychattest.dev")
+    member = make_user("member@agencychattest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    admin_token = login_and_select("admin@agencychattest.dev", agency)
+
+    client.post("/team/chat", json={"body": "welcome to the team"}, headers=auth_headers(admin_token))
+
+    # A member added AFTER the message was posted still sees it - no
+    # separate per-channel membership to grant, just being active staff.
+    make_agency_membership(member, agency, role="agency_member")
+    member_token = login_and_select("member@agencychattest.dev", agency)
+
+    r = client.get("/team/chat", headers=auth_headers(member_token))
+    assert r.status_code == 200
+    assert any(m["body"] == "welcome to the team" for m in r.json())
+
+
+def test_agency_wide_chat_notifies_every_other_active_member():
+    agency = make_agency("Agency")
+    admin = make_user("admin@agencychatnotiftest.dev")
+    member = make_user("member@agencychatnotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    admin_token = login_and_select("admin@agencychatnotiftest.dev", agency)
+    member_token = login_and_select("member@agencychatnotiftest.dev", agency)
+
+    client.post("/team/chat", json={"body": "hey everyone"}, headers=auth_headers(admin_token))
+
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert any(n["type"] == "team_message_posted" for n in notifs)
+
+
+def test_agency_wide_chat_is_separate_from_any_projects_chat():
+    """The two channels never bleed into each other - a project chat
+    message doesn't show up in the agency-wide one and vice versa."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@separatechattest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@separatechattest.dev", agency)
+
+    client.post("/team/chat", json={"body": "agency-wide message"}, headers=auth_headers(token))
+    client.post(f"/projects/{project}/chat", json={"body": "project-specific message"}, headers=auth_headers(token))
+
+    agency_chat = client.get("/team/chat", headers=auth_headers(token)).json()
+    project_chat = client.get(f"/projects/{project}/chat", headers=auth_headers(token)).json()
+
+    assert any(m["body"] == "agency-wide message" for m in agency_chat)
+    assert not any(m["body"] == "project-specific message" for m in agency_chat)
+    assert any(m["body"] == "project-specific message" for m in project_chat)
+    assert not any(m["body"] == "agency-wide message" for m in project_chat)
+
+
 def test_team_chat_blocked_for_a_member_not_on_the_project():
     agency = make_agency("Agency")
     admin = make_user("admin@chataccesstest.dev")

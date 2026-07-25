@@ -644,7 +644,7 @@ def notify_branding_changed(db: Session, *, agency_id: str, actor_user_id: str, 
 
 # ---- client / team messaging ----
 
-def notify_team_message_posted(db: Session, *, agency_id: str, project_id: str, member_ids: set,
+def notify_team_message_posted(db: Session, *, agency_id: str, project_id: str | None, member_ids: set,
                                 author_name: str, actor_user_id: str, preview: str):
     """Every OTHER member of the project's team gets a real-time
     notification - a group chat where messages silently sit unless you
