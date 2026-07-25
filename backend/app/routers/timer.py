@@ -44,7 +44,8 @@ def start_timer(task_id: str, session: SessionContext = Depends(require_agency_s
     db.refresh(timer)
 
     project = db.query(models.Project).get(task.project_id)
-    notify_timer_started(db, agency_id=session.agency_id, task=task, project=project, actor_user_id=session.user_id)
+    notify_timer_started(db, agency_id=session.agency_id, task=task, project=project,
+                         actor_user_id=session.user_id, actor_role=session.role)
     db.commit()
     return {"id": timer.id, "task_id": timer.task_id, "started_at": timer.started_at.isoformat()}
 

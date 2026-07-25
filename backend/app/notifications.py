@@ -247,17 +247,27 @@ def notify_dependency_removed(db: Session, *, agency_id: str, task, blocker_titl
                 title=title, project_id=project.id, task_id=task.id, detail=detail)
 
 
-def notify_timer_started(db: Session, *, agency_id: str, task, project, actor_user_id: str):
-    """Only relevant when someone OTHER than the assignee starts a timer on
-    a task (e.g. an admin double-checking effort, or a colleague pitching
-    in) - the assignee should know time is actively being logged against
-    their task by someone else."""
-    if not task.assignee_user_id or task.assignee_user_id == actor_user_id:
-        return
+def notify_timer_started(db: Session, *, agency_id: str, task, project, actor_user_id: str, actor_role: str):
+    """
+    Two different, both real, directions:
+    - Someone OTHER than the assignee starts a timer on a task (e.g. an
+      admin double-checking effort, or a colleague pitching in) - the
+      assignee should know time is actively being logged against their
+      task by someone else.
+    - A regular agency_member starts logging time (the far more common
+      case - someone starting a timer on their OWN assigned task) - the
+      admin should be told, so they can see effort as it happens rather
+      than only once it's submitted for approval.
+    """
     actor = _name(db, actor_user_id)
-    _create(db, agency_id=agency_id, user_id=task.assignee_user_id, type="timer_started",
-            title=f"{actor} started a timer on \"{task.title}\"",
-            project_id=project.id, task_id=task.id, detail={"actor": actor, "task": task.title})
+    if task.assignee_user_id and task.assignee_user_id != actor_user_id:
+        _create(db, agency_id=agency_id, user_id=task.assignee_user_id, type="timer_started",
+                title=f"{actor} started a timer on \"{task.title}\"",
+                project_id=project.id, task_id=task.id, detail={"actor": actor, "task": task.title})
+    if actor_role != "agency_admin":
+        notify_admins(db, agency_id=agency_id, title=f"{actor} started logging time on \"{task.title}\"",
+                      project_id=project.id, task_id=task.id, exclude_user_id=actor_user_id,
+                      detail={"actor": actor, "task": task.title})
 
 
 def notify_project_deleted(db: Session, *, agency_id: str, project_name: str, member_ids: set,

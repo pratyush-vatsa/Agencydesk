@@ -578,6 +578,33 @@ def test_adding_and_removing_a_dependency_notifies_assignee():
     assert any(n["type"] == "dependency_removed" for n in notifs)
 
 
+def test_member_starting_their_own_timer_notifies_admin():
+    """The actual reported gap: the existing behavior only ever notified
+    the ASSIGNEE when someone else started a timer, but never told the
+    ADMIN in the far more common case of a member starting a timer on
+    their OWN task - the direction actually asked for."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@membertimernotiftest.dev")
+    member = make_user("member@membertimernotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    task = make_task(agency, project, title="Task", assignee_user_id=member)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+    member_token = login_and_select("member@membertimernotiftest.dev", agency)
+
+    r = client.post(f"/tasks/{task}/timer/start", headers=auth_headers(member_token))
+    assert r.status_code == 200
+
+    admin_token = login_and_select("admin@membertimernotiftest.dev", agency)
+    notifs = client.get("/notifications", headers=auth_headers(admin_token)).json()
+    assert any("started logging time" in n["title"] for n in notifs)
+
+
 def test_starting_a_timer_on_someone_elses_task_notifies_them():
     agency = make_agency("Agency")
     admin = make_user("admin@timernotiftest.dev")
