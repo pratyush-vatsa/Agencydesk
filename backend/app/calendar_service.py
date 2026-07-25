@@ -103,3 +103,57 @@ def create_calendar_event(*, access_token: str, calendar_id: str, summary: str,
     except Exception as e:
         print(f"[calendar:error] Event creation failed: {e}")
         return None
+
+
+def refresh_access_token(refresh_token: str):
+    """
+    Access tokens expire (typically after an hour) - this was a real gap:
+    create_calendar_event was already being called with whatever access
+    token was stored, with no refresh at all, so anything using the
+    calendar integration would silently start failing an hour after
+    connecting. Every call that actually touches the Google API now goes
+    through get_valid_access_token() in calendar_integration.py, which
+    calls this first if the stored token has expired.
+    """
+    if not is_calendar_configured() or requests is None or not refresh_token:
+        return None
+    try:
+        resp = requests.post(GOOGLE_TOKEN_URL, data={
+            "refresh_token": refresh_token, "client_id": GOOGLE_CLIENT_ID,
+            "client_secret": GOOGLE_CLIENT_SECRET, "grant_type": "refresh_token",
+        }, timeout=10)
+        if resp.status_code != 200:
+            print(f"[calendar:error] Token refresh failed: {resp.text}")
+            return None
+        return resp.json()
+    except Exception as e:
+        print(f"[calendar:error] Token refresh failed: {e}")
+        return None
+
+
+def list_upcoming_events(*, access_token: str, calendar_id: str, max_results: int = 15):
+    """
+    The other real gap: the integration only ever connected - nothing
+    anywhere actually read back and displayed what's on the person's own
+    calendar. This is that missing piece.
+    """
+    if not is_calendar_configured() or requests is None:
+        return None
+    from datetime import datetime, timezone
+    try:
+        resp = requests.get(
+            f"{GOOGLE_CALENDAR_API}/calendars/{calendar_id}/events",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={
+                "timeMin": datetime.now(timezone.utc).isoformat(),
+                "maxResults": max_results, "singleEvents": "true", "orderBy": "startTime",
+            }, timeout=10,
+        )
+        if resp.status_code != 200:
+            print(f"[calendar:error] Listing events failed: {resp.text}")
+            return None
+        return resp.json().get("items", [])
+    except Exception as e:
+        print(f"[calendar:error] Listing events failed: {e}")
+        return None
+

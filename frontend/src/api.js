@@ -282,6 +282,7 @@ export const api = {
 
   // ---- Calendar ----
   getCalendarStatus: (token) => request("/integrations/calendar/status", { token }),
+  getUpcomingCalendarEvents: (token) => request("/integrations/calendar/events", { token }),
   connectCalendar: (token) => request("/integrations/calendar/connect", { token }),
   disconnectCalendar: (token) => request("/integrations/calendar", { method: "DELETE", token }),
 

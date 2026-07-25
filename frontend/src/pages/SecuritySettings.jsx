@@ -17,6 +17,8 @@ export default function SecuritySettings() {
   const [justChanged, setJustChanged] = useState(null); // local override right after enable/disable, before the session next refreshes
   const is2FAEnabled = justChanged !== null ? justChanged : session.totp_enabled;
   const [calendarStatus, setCalendarStatus] = useState(null);
+  const [calendarEvents, setCalendarEvents] = useState(null);
+  const [calendarEventsError, setCalendarEventsError] = useState("");
   const [myMembership, setMyMembership] = useState(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -33,6 +35,14 @@ export default function SecuritySettings() {
     if (params.get("calendar") === "connected") setNotice("Google Calendar connected.");
     if (params.get("calendar") === "error") setError("Couldn't connect Google Calendar - please try again.");
   }, []);
+
+  useEffect(() => {
+    if (calendarStatus?.connected) {
+      setCalendarEventsError("");
+      api.getUpcomingCalendarEvents(session.access_token).then(setCalendarEvents)
+        .catch((err) => setCalendarEventsError(err.message));
+    }
+  }, [calendarStatus?.connected]);
 
   async function connectCalendar() {
     setError("");
@@ -215,6 +225,21 @@ export default function SecuritySettings() {
           {calendarStatus?.connected ? (
             <>
               <p className="muted" style={{ marginBottom: 12 }}>Connected ({calendarStatus.provider}).</p>
+              <div style={{ marginBottom: 14 }}>
+                <div className="section-title" style={{ marginTop: 0, fontSize: 12.5 }}>Your upcoming events</div>
+                {calendarEventsError && <p className="muted" style={{ fontSize: 11.5 }}>{calendarEventsError}</p>}
+                {!calendarEventsError && calendarEvents === null && <p className="muted" style={{ fontSize: 12 }}><span className="spinner"></span>Loading...</p>}
+                {calendarEvents?.length === 0 && <p className="muted" style={{ fontSize: 12 }}>Nothing on your calendar in the next few days.</p>}
+                {calendarEvents?.map((ev) => (
+                  <div key={ev.id} style={{ fontSize: 12.5, marginBottom: 6 }}>
+                    <div style={{ fontWeight: 600 }}>{ev.summary}</div>
+                    <div className="muted" style={{ fontSize: 11 }}>
+                      {new Date(ev.start).toLocaleString()}
+                      {ev.hangout_link && <> · <a href={ev.hangout_link} target="_blank" rel="noreferrer">Join Meet</a></>}
+                    </div>
+                  </div>
+                ))}
+              </div>
               <button className="btn danger" onClick={disconnectCalendar}>Disconnect</button>
             </>
           ) : (

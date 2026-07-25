@@ -1215,6 +1215,23 @@ def test_calendar_not_configured_by_default():
     assert r.status_code == 501
 
 
+def test_calendar_events_rejected_when_not_connected():
+    """The actual reported gap: the integration only ever connected -
+    nothing anywhere let you see what's actually on your calendar. This
+    confirms the new endpoint exists and correctly requires a real
+    connection first (the Google API call itself needs real credentials
+    to test beyond this, which is exactly the same honest limitation the
+    rest of this integration already has)."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@calevttest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    token = login_and_select("admin@calevttest.dev", agency)
+
+    r = client.get("/integrations/calendar/events", headers=auth_headers(token))
+    assert r.status_code == 400
+    assert "not connected" in r.json()["detail"].lower()
+
+
 def test_standup_auto_generates_a_real_meeting_link_when_none_provided():
     """The exact reported complaint: 'what's the point of a daily standup
     if I have to create a link every time.' No meeting_link provided at
