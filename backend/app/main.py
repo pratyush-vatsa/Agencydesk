@@ -1,4 +1,5 @@
 import asyncio
+import os
 from datetime import date, datetime, timezone, timedelta
 
 from fastapi import FastAPI
@@ -20,9 +21,17 @@ from .calendar_service import is_calendar_configured, create_calendar_event
 
 app = FastAPI(title="AgencyDesk API")
 
+# allow_origins=["*"] combined with allow_credentials=True is actually
+# invalid per the CORS spec - browsers reject that exact combination for
+# credentialed requests. Locally this defaults to "*" for zero-config dev;
+# in production, set CORS_ALLOWED_ORIGINS to your real frontend URL(s)
+# (comma-separated) in the environment.
+_cors_env = os.environ.get("CORS_ALLOWED_ORIGINS", "*")
+_cors_origins = [o.strip() for o in _cors_env.split(",")] if _cors_env != "*" else ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
