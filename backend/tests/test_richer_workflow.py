@@ -739,6 +739,68 @@ def test_time_entry_approval_workflow():
     assert any(n["type"] == "time_entry_reviewed" for n in r.json())
 
 
+def test_recurring_task_assignee_gets_automatic_project_access():
+    """The exact reported bug: assigned to a recurring task in a project
+    they weren't otherwise on, and even manually adding them to the
+    project afterward still didn't fix it because the recurring task
+    itself was invisible to non-admins. This tests the project-access
+    half of the fix."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@recurvistest.dev")
+    member = make_user("member@recurvistest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@recurvistest.dev", agency)
+
+    # The member is NOT on the project team at all yet.
+    member_token = login_and_select("member@recurvistest.dev", agency)
+    r = client.get(f"/projects/{project}/tasks", headers=auth_headers(member_token))
+    assert r.status_code == 403
+
+    client.post("/recurring-tasks", json={
+        "project_id": project, "title": "Weekly check-in", "frequency": "weekly", "day_of_week": 0,
+        "assignee_user_id": member,
+    }, headers=auth_headers(token))
+
+    # Now they can see the project, with zero manual assignment needed.
+    r = client.get(f"/projects/{project}/tasks", headers=auth_headers(member_token))
+    assert r.status_code == 200
+
+
+def test_recurring_task_visible_to_its_own_assignee_not_just_admin():
+    """The other half of the fix: previously GET /recurring-tasks was
+    admin-only entirely, so even a member who somehow already had project
+    access still had no way to actually see the recurring task existed -
+    only a notification each time it fired."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@recurvistest2.dev")
+    member = make_user("member@recurvistest2.dev")
+    other_member = make_user("other@recurvistest2.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    make_agency_membership(other_member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@recurvistest2.dev", agency)
+
+    client.post("/recurring-tasks", json={
+        "project_id": project, "title": "Monthly report", "frequency": "monthly", "day_of_month": 1,
+        "assignee_user_id": member,
+    }, headers=auth_headers(token))
+
+    member_token = login_and_select("member@recurvistest2.dev", agency)
+    r = client.get("/recurring-tasks", headers=auth_headers(member_token))
+    assert r.status_code == 200
+    assert any(rt["title"] == "Monthly report" for rt in r.json())
+
+    # A DIFFERENT member, not the assignee, doesn't see it.
+    other_token = login_and_select("other@recurvistest2.dev", agency)
+    r = client.get("/recurring-tasks", headers=auth_headers(other_token))
+    assert not any(rt["title"] == "Monthly report" for rt in r.json())
+
+
 def test_create_recurring_task_computes_next_run_at():
     agency = make_agency("Agency")
     admin = make_user("admin@recurtest.dev")

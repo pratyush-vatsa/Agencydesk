@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..database import get_db
-from ..deps import require_agency_admin, SessionContext
+from ..deps import require_agency_admin, require_agency_staff, SessionContext
+from ..access import ensure_project_assignment
 from ..notifications import notify_recurring_task_created, notify_recurring_task_deleted
 
 router = APIRouter(tags=["recurring-tasks"])
@@ -40,8 +41,18 @@ def _first_run_at(frequency: str, day_of_week: int | None, day_of_month: int | N
 
 
 @router.get("/recurring-tasks")
-def list_recurring_tasks(session: SessionContext = Depends(require_agency_admin), db: Session = Depends(get_db)):
-    rows = db.query(models.RecurringTaskTemplate).filter(models.RecurringTaskTemplate.agency_id == session.agency_id).all()
+def list_recurring_tasks(session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
+    """
+    Admins see every recurring task in the agency (same as before). A
+    regular agency_member only sees the ones actually assigned to them -
+    this used to be admin-only entirely, which was the real complaint: a
+    recurring task had nowhere for the person doing the work to actually
+    see it existed, only a notification each time it fired.
+    """
+    q = db.query(models.RecurringTaskTemplate).filter(models.RecurringTaskTemplate.agency_id == session.agency_id)
+    if session.role != "agency_admin":
+        q = q.filter(models.RecurringTaskTemplate.assignee_user_id == session.user_id)
+    rows = q.all()
     return [
         {"id": r.id, "project_id": r.project_id, "title": r.title, "frequency": r.frequency,
          "day_of_week": r.day_of_week, "day_of_month": r.day_of_month, "assignee_user_id": r.assignee_user_id,
@@ -68,6 +79,14 @@ def create_recurring_task(body: RecurringTaskCreate, session: SessionContext = D
     assignee = db.query(models.User).get(body.assignee_user_id)
     if not assignee:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "assignee_user_id must be a real user")
+
+    # Same guarantee task assignment already provides: being the assignee
+    # of a recurring task always grants access to the project it's in -
+    # this was the exact reported bug (assigned to a recurring task in a
+    # project they weren't otherwise on, and manually adding them to the
+    # project afterward still didn't surface the recurring task anywhere).
+    ensure_project_assignment(db, agency_id=session.agency_id, project_id=body.project_id,
+                               user_id=body.assignee_user_id)
 
     template = models.RecurringTaskTemplate(
         agency_id=session.agency_id, project_id=body.project_id, title=body.title, description=body.description,

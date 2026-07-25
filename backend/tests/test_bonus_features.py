@@ -143,6 +143,29 @@ def test_project_requests_not_visible_to_agency_member_or_other_agency():
     assert r.json() == []
 
 
+def test_client_log_masks_staff_names_as_agency_team_for_the_client():
+    """A real gap: this endpoint returned the real staff name to every
+    viewer, unlike task comments which already mask it - fixed to match."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@masknametest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    contact = make_user("contact@masknametest.dev")
+    make_client_membership(contact, client_co, agency)
+
+    admin_token = login_and_select("admin@masknametest.dev", agency)
+    client.post(f"/clients/{client_co}/log", json={"body": "Hello from staff"}, headers=auth_headers(admin_token))
+
+    # Staff sees the real name.
+    log = client.get(f"/clients/{client_co}/log", headers=auth_headers(admin_token)).json()
+    assert log[0]["author_name"] != "Agency team"
+
+    # The client sees "Agency team" instead.
+    client_token = login_and_select("contact@masknametest.dev", agency, kind="client", client_id=client_co)
+    log = client.get(f"/clients/{client_co}/log", headers=auth_headers(client_token)).json()
+    assert log[0]["author_name"] == "Agency team"
+
+
 def test_client_log_combines_system_events_and_chat_and_is_tenant_isolated():
     agency = make_agency("Agency")
     admin = make_user("admin@intaketest4.dev")

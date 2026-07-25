@@ -174,7 +174,7 @@ export default function ProjectBoard() {
           {isStaff && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}><Users size={15} /> Team</button>}
           {isStaff && <button className="btn secondary" onClick={() => setShowMessageClient(true)}><MessageSquare size={15} /> Message client</button>}
           {isStaff && <button className="btn secondary" onClick={() => setShowFlowchart(true)}><GitBranch size={15} /> Flowchart</button>}
-          {isAdmin && <button className="btn secondary" onClick={() => setShowAutomations(true)}><Repeat size={15} /> Automations</button>}
+          {isStaff && <button className="btn secondary" onClick={() => setShowAutomations(true)}><Repeat size={15} /> Automations</button>}
           {isStaff && <button className="btn" onClick={() => setShowNewTask(true)}><Plus size={15} /> New task</button>}
           {isAdmin && <button className="btn danger" onClick={deleteThisProject}><Trash2 size={15} /> Delete project</button>}
         </div>

@@ -7,6 +7,7 @@ const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
 
 export default function ProjectAutomationsPanel({ projectId, members = [], onClose }) {
   const { session } = useAuth();
+  const isAdmin = session.role === "agency_admin";
   const [recurring, setRecurring] = useState(null);
   const [standups, setStandups] = useState(null);
   const [error, setError] = useState("");
@@ -31,7 +32,9 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
     try {
       const all = await api.listRecurringTasks(session.access_token);
       setRecurring(all.filter((r) => r.project_id === projectId));
-      setStandups(await api.listStandups(session.access_token, projectId));
+      if (isAdmin) {
+        setStandups(await api.listStandups(session.access_token, projectId));
+      }
     } catch (err) { setError(err.message); }
   }
   useEffect(() => { load(); }, [projectId]);
@@ -86,7 +89,9 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
         </div>
         {error && <div className="error-banner">{error}</div>}
 
-        <div className="section-title" style={{ marginTop: 0 }}><Repeat size={13} style={{ verticalAlign: -2 }} /> Recurring tasks</div>
+        <div className="section-title" style={{ marginTop: 0 }}>
+          <Repeat size={13} style={{ verticalAlign: -2 }} /> Recurring tasks{!isAdmin && " assigned to you"}
+        </div>
         {recurring?.map((r) => (
           <div key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, fontSize: 13 }}>
             <div>
@@ -97,34 +102,40 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
                 {" · next "}{new Date(r.next_run_at).toLocaleDateString()}
               </div>
             </div>
-            <button className="btn secondary" style={{ padding: "4px 8px" }} onClick={() => deleteRecurring(r.id)}><Trash2 size={12} /></button>
+            {isAdmin && (
+              <button className="btn secondary" style={{ padding: "4px 8px" }} onClick={() => deleteRecurring(r.id)}><Trash2 size={12} /></button>
+            )}
           </div>
         ))}
         {recurring?.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>None yet.</p>}
-        <form onSubmit={createRecurring} style={{ marginBottom: 24 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
-            <input required placeholder="Task title (e.g. Weekly check-in)" value={rTitle} onChange={(e) => setRTitle(e.target.value)} />
-            <select value={rFrequency} onChange={(e) => setRFrequency(e.target.value)}>
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
-            </select>
-            {rFrequency === "weekly" ? (
-              <select value={rDayOfWeek} onChange={(e) => setRDayOfWeek(e.target.value)}>
-                {DAYS.map((d, i) => <option key={i} value={i}>{d}</option>)}
+        {isAdmin && (
+          <form onSubmit={createRecurring} style={{ marginBottom: 24 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
+              <input required placeholder="Task title (e.g. Weekly check-in)" value={rTitle} onChange={(e) => setRTitle(e.target.value)} />
+              <select value={rFrequency} onChange={(e) => setRFrequency(e.target.value)}>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
               </select>
-            ) : (
-              <input type="number" min="1" max="28" value={rDayOfMonth} onChange={(e) => setRDayOfMonth(e.target.value)} />
-            )}
-          </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <select required value={rAssignee} onChange={(e) => setRAssignee(e.target.value)} style={{ flex: 1 }}>
-              <option value="">Assign to... (required)</option>
-              {members.filter((m) => m.status === "active" || m.status === "standby").map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
-            </select>
-            <button className="btn secondary"><Plus size={13} /> Add</button>
-          </div>
-        </form>
+              {rFrequency === "weekly" ? (
+                <select value={rDayOfWeek} onChange={(e) => setRDayOfWeek(e.target.value)}>
+                  {DAYS.map((d, i) => <option key={i} value={i}>{d}</option>)}
+                </select>
+              ) : (
+                <input type="number" min="1" max="28" value={rDayOfMonth} onChange={(e) => setRDayOfMonth(e.target.value)} />
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <select required value={rAssignee} onChange={(e) => setRAssignee(e.target.value)} style={{ flex: 1 }}>
+                <option value="">Assign to... (required)</option>
+                {members.filter((m) => m.status === "active" || m.status === "standby").map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
+              </select>
+              <button className="btn secondary"><Plus size={13} /> Add</button>
+            </div>
+          </form>
+        )}
 
+        {isAdmin && (
+          <>
         <div className="section-title"><Video size={13} style={{ verticalAlign: -2 }} /> Standups</div>
         {standups?.map((s) => (
           <div key={s.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, fontSize: 13 }}>
@@ -157,6 +168,8 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
             <button className="btn secondary"><Plus size={13} /> Add</button>
           </div>
         </form>
+          </>
+        )}
       </div>
     </div>
   );

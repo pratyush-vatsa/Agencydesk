@@ -410,10 +410,20 @@ def get_client_log(client_id: str, project_id: str = None,
         r[0] for r in db.query(models.ClientMembership.user_id)
         .filter(models.ClientMembership.client_id == client.id).all()
     }
+
+    def _display_name(user, is_client_author):
+        # A client viewer never sees which specific staff member wrote a
+        # message - "Agency team" every time, same masking task comments
+        # already apply. Staff viewers always see everyone's real name,
+        # including the client's own.
+        if session.role == "client_user" and user and not is_client_author:
+            return "Agency team"
+        return user.name if user else "System"
+
     return [
         {
             "id": entry.id, "type": entry.type, "body": entry.body, "project_id": entry.project_id,
-            "author_name": user.name if user else "System",
+            "author_name": _display_name(user, bool(user and user.id in client_contact_ids)),
             "author_is_client": bool(user and user.id in client_contact_ids),
             "created_at": entry.created_at.isoformat(),
         }
