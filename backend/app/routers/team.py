@@ -1,3 +1,5 @@
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -91,6 +93,43 @@ def change_member_role(user_id: str, body: RoleChangeRequest,
     membership.role = models.AgencyRole(body.role)
     db.commit()
     return {"status": "updated", "role": membership.role.value}
+
+
+EMPLOYEE_ID_PATTERN = re.compile(r"^EMP-\d{3,6}$")
+
+
+class EmployeeRecordUpdate(BaseModel):
+    employee_id: str | None = None
+    department: str | None = None
+
+
+@router.patch("/team/members/{user_id}/employee-record")
+def set_employee_record(user_id: str, body: EmployeeRecordUpdate,
+                         session: SessionContext = Depends(require_agency_admin), db: Session = Depends(get_db)):
+    """
+    Employee ID and department are deliberately NOT collected at invite
+    acceptance - they're assigned by the admin afterward, following a
+    fixed format (EMP-### through EMP-######) rather than whatever an
+    invitee might type in free-form at signup.
+    """
+    if body.employee_id is not None and not EMPLOYEE_ID_PATTERN.match(body.employee_id):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                             "Employee ID must match the format EMP-### (3 to 6 digits), e.g. EMP-042")
+
+    membership = (
+        db.query(models.AgencyMembership)
+        .filter(models.AgencyMembership.user_id == user_id, models.AgencyMembership.agency_id == session.agency_id)
+        .first()
+    )
+    if not membership:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
+
+    if body.employee_id is not None:
+        membership.employee_id = body.employee_id
+    if body.department is not None:
+        membership.department = body.department
+    db.commit()
+    return {"status": "updated", "employee_id": membership.employee_id, "department": membership.department}
 
 
 @router.get("/invites")

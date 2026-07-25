@@ -239,6 +239,8 @@ export const api = {
 
   // ---- employee record ----
   getMyMembership: (token) => request("/team/me", { token }),
+  setEmployeeRecord: (token, userId, body) =>
+    request(`/team/members/${userId}/employee-record`, { method: "PATCH", token, body }),
 
   // ---- 1:1 direct messages ----
   listConversations: (token) => request("/direct-messages/conversations", { token }),

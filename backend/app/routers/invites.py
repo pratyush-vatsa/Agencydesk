@@ -232,7 +232,6 @@ def accept_invite(body: schemas.AcceptInviteRequest, db: Session = Depends(get_d
             db.add(models.AgencyMembership(
                 user_id=user.id, agency_id=invite.agency_id,
                 role=models.AgencyRole(invite.role.value),
-                employee_id=body.employee_id, department=body.department,
                 job_title=body.job_title, phone=body.phone,
             ))
         elif exists.status == models.MembershipStatus.removed:

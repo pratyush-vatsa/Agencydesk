@@ -95,6 +95,60 @@ def test_agencies_without_a_domain_are_not_restricted():
     assert r.status_code == 200
 
 
+def test_invite_acceptance_no_longer_accepts_employee_id_or_department():
+    """Confirms the actual reported fix: employee_id/department are no
+    longer settable at invite-acceptance time at all - only job_title and
+    phone are, everything else is assigned later by an admin."""
+    r = client.post("/signup", json={
+        "agency_name": "No Early Employee Co", "name": "Founder", "email": "founder@noearlyemployee.dev",
+        "password": "password123", "accepted_tos": True,
+    })
+    agency_id = r.json()["agency_id"]
+    login_token = r.json()["login_token"]
+    admin_token = client.post("/auth/select-context", json={"kind": "agency", "agency_id": agency_id},
+                               headers=auth_headers(login_token)).json()["access_token"]
+
+    r = client.post("/invites", json={"email": "rohan@noearlyemployee.dev", "role": "agency_member"},
+                     headers=auth_headers(admin_token))
+    invite_token = r.json()["token"]
+
+    # Even if a client tried to send employee_id/department, the schema
+    # simply has no field for it anymore - AcceptInviteRequest ignores
+    # any extra keys rather than accepting them.
+    client.post("/invites/accept", json={
+        "token": invite_token, "name": "Rohan", "password": "password123",
+        "employee_id": "EMP-999", "department": "Should Be Ignored",
+    })
+
+    r = client.get("/team/members", headers=auth_headers(admin_token))
+    rohan = next(m for m in r.json() if m["name"] == "Rohan")
+    assert rohan["employee_id"] is None
+    assert rohan["department"] is None
+
+
+def test_admin_assigns_employee_id_following_fixed_regex():
+    agency = make_agency("Regex Test Agency")
+    admin = make_user("admin@regextest.dev")
+    member = make_user("member@regextest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    token = login_and_select("admin@regextest.dev", agency)
+
+    r = client.patch(f"/team/members/{member}/employee-record",
+                      json={"employee_id": "not-the-right-format"}, headers=auth_headers(token))
+    assert r.status_code == 400
+
+    r = client.patch(f"/team/members/{member}/employee-record",
+                      json={"employee_id": "EMP-042", "department": "Engineering"}, headers=auth_headers(token))
+    assert r.status_code == 200
+    assert r.json()["employee_id"] == "EMP-042"
+
+    r = client.get("/team/members", headers=auth_headers(token))
+    updated = next(m for m in r.json() if m["user_id"] == member)
+    assert updated["employee_id"] == "EMP-042"
+    assert updated["department"] == "Engineering"
+
+
 def test_employee_record_captured_at_invite_acceptance_and_visible_to_admin_and_self():
     r = client.post("/signup", json={
         "agency_name": "Employee Records Co", "name": "Founder", "email": "founder@employeerecords.dev",
@@ -111,8 +165,15 @@ def test_employee_record_captured_at_invite_acceptance_and_visible_to_admin_and_
 
     client.post("/invites/accept", json={
         "token": invite_token, "name": "Rohan", "password": "password123",
-        "employee_id": "EMP-042", "department": "Engineering", "job_title": "Developer", "phone": "555-0199",
+        "job_title": "Developer", "phone": "555-0199",
     })
+
+    # Admin assigns the employee ID and department afterward, following
+    # the fixed format - not something Rohan provided at signup.
+    r = client.get("/team/members", headers=auth_headers(admin_token))
+    rohan_id = next(m for m in r.json() if m["name"] == "Rohan")["user_id"]
+    client.patch(f"/team/members/{rohan_id}/employee-record",
+                 json={"employee_id": "EMP-042", "department": "Engineering"}, headers=auth_headers(admin_token))
 
     r = client.get("/team/members", headers=auth_headers(admin_token))
     rohan = next(m for m in r.json() if m["name"] == "Rohan")

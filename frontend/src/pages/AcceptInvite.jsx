@@ -11,8 +11,6 @@ export default function AcceptInvite() {
   const { loginWithToken, selectContext } = useAuth();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
-  const [employeeId, setEmployeeId] = useState("");
-  const [department, setDepartment] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [phone, setPhone] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -29,7 +27,6 @@ export default function AcceptInvite() {
     try {
       const accepted = await api.acceptInvite({
         token, name, password,
-        employee_id: employeeId || null, department: department || null,
         job_title: jobTitle || null, phone: phone || null,
       });
       // We already have a valid identity token from accepting - no need to
@@ -105,22 +102,13 @@ export default function AcceptInvite() {
               </div>
 
               <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
-                If you're joining as agency staff, a few optional details for your team's records:
+                If you're joining as agency staff, a couple of optional details for your team's records
+                (your employee ID and department will be assigned by your admin after your first login):
               </p>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div className="field">
-                  <label>Employee ID (optional)</label>
-                  <input value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} placeholder="e.g. EMP-042" />
-                </div>
-                <div className="field">
                   <label>Job title (optional)</label>
                   <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="e.g. Designer" />
-                </div>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                <div className="field">
-                  <label>Department (optional)</label>
-                  <input value={department} onChange={(e) => setDepartment(e.target.value)} />
                 </div>
                 <div className="field">
                   <label>Phone (optional)</label>

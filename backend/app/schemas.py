@@ -74,8 +74,6 @@ class AcceptInviteRequest(BaseModel):
     token: str
     name: str
     password: str
-    employee_id: Optional[str] = None
-    department: Optional[str] = None
     job_title: Optional[str] = None
     phone: Optional[str] = None
 

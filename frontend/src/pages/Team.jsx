@@ -8,6 +8,9 @@ export default function Team() {
   const { session } = useAuth();
   const [members, setMembers] = useState(null);
   const [error, setError] = useState("");
+  const [editingEmployeeId, setEditingEmployeeId] = useState(null);
+  const [employeeIdInput, setEmployeeIdInput] = useState("");
+  const [departmentInput, setDepartmentInput] = useState("");
   const [notice, setNotice] = useState("");
   const [actionMenuFor, setActionMenuFor] = useState(null);
 
@@ -50,6 +53,20 @@ export default function Team() {
     }
   }
 
+  async function saveEmployeeRecord(e, userId) {
+    e.preventDefault();
+    setError("");
+    try {
+      await api.setEmployeeRecord(session.access_token, userId, {
+        employee_id: employeeIdInput || null, department: departmentInput || null,
+      });
+      setEditingEmployeeId(null);
+      load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   return (
     <Shell accent="plum">
       <div className="top-row">
@@ -78,6 +95,24 @@ export default function Team() {
                   {m.department && m.department}
                   {m.employee_id && ` · ID: ${m.employee_id}`}
                 </div>
+              )}
+              {m.status === "active" && m.user_id !== session.user_id && (
+                editingEmployeeId === m.user_id ? (
+                  <form onSubmit={(e) => saveEmployeeRecord(e, m.user_id)} style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                    <input placeholder="EMP-042" value={employeeIdInput} onChange={(e) => setEmployeeIdInput(e.target.value)}
+                           style={{ width: 90, border: "1px solid var(--line)", borderRadius: 6, padding: "3px 6px", fontSize: 11.5 }} />
+                    <input placeholder="Department" value={departmentInput} onChange={(e) => setDepartmentInput(e.target.value)}
+                           style={{ width: 110, border: "1px solid var(--line)", borderRadius: 6, padding: "3px 6px", fontSize: 11.5 }} />
+                    <button className="btn secondary" style={{ padding: "2px 8px", fontSize: 11.5 }}>Save</button>
+                    <button type="button" className="btn secondary" style={{ padding: "2px 8px", fontSize: 11.5 }}
+                            onClick={() => setEditingEmployeeId(null)}>Cancel</button>
+                  </form>
+                ) : (
+                  <button className="btn secondary" style={{ padding: "2px 8px", fontSize: 11, marginTop: 6 }}
+                          onClick={() => { setEditingEmployeeId(m.user_id); setEmployeeIdInput(m.employee_id || ""); setDepartmentInput(m.department || ""); }}>
+                    Set employee ID / department
+                  </button>
+                )
               )}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
