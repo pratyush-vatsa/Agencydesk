@@ -305,7 +305,7 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
               </>
             )}
 
-            {canWriteFully && (
+            {canWriteFully && !task.parent_task_id && (
               <>
                 <div className="section-title"><GitBranch size={13} style={{ verticalAlign: -2 }} /> Dependencies</div>
                 {dependencies.blocked_by.length > 0 && (
@@ -341,30 +341,34 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
               </>
             )}
 
-            <div className="section-title">Subtasks</div>
-            <div style={{ marginLeft: 4, borderLeft: "2px solid var(--line)", paddingLeft: 14 }}>
-              {subtasks.map((s) => (
-                <div key={s.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, marginBottom: 8, position: "relative" }}>
-                  <span style={{ position: "absolute", left: -18, top: "50%", width: 12, height: 1, background: "var(--line)" }} />
-                  <span>{s.title}</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span className={`pill status-${s.status}`} style={{ fontSize: 10 }}>{s.status.replace("_", " ")}</span>
-                    {canWriteFully && (
-                      <button className="btn secondary" style={{ padding: "2px 6px" }} onClick={() => deleteSubtask(s.id)}>
-                        <Trash2 size={11} />
-                      </button>
-                    )}
-                  </div>
+            {!task.parent_task_id && (
+              <>
+                <div className="section-title">Subtasks</div>
+                <div style={{ marginLeft: 4, borderLeft: "2px solid var(--line)", paddingLeft: 14 }}>
+                  {subtasks.map((s) => (
+                    <div key={s.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, marginBottom: 8, position: "relative" }}>
+                      <span style={{ position: "absolute", left: -18, top: "50%", width: 12, height: 1, background: "var(--line)" }} />
+                      <span>{s.title}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span className={`pill status-${s.status}`} style={{ fontSize: 10 }}>{s.status.replace("_", " ")}</span>
+                        {canWriteFully && (
+                          <button className="btn secondary" style={{ padding: "2px 6px" }} onClick={() => deleteSubtask(s.id)}>
+                            <Trash2 size={11} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  {subtasks.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>No subtasks yet.</p>}
                 </div>
-              ))}
-              {subtasks.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>No subtasks yet.</p>}
-            </div>
-            {canWriteFully && (
-              <form onSubmit={addSubtask} style={{ display: "flex", gap: 8, marginTop: 6 }}>
-                <input value={newSubtaskTitle} onChange={(e) => setNewSubtaskTitle(e.target.value)} placeholder="Add a subtask..."
-                       style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
-                <button className="btn secondary"><Plus size={13} /></button>
-              </form>
+                {canWriteFully && (
+                  <form onSubmit={addSubtask} style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                    <input value={newSubtaskTitle} onChange={(e) => setNewSubtaskTitle(e.target.value)} placeholder="Add a subtask..."
+                           style={{ flex: 1, border: "1px solid var(--line)", borderRadius: 6, padding: "6px 8px" }} />
+                    <button className="btn secondary"><Plus size={13} /></button>
+                  </form>
+                )}
+              </>
             )}
 
             <div className="section-title">Files</div>

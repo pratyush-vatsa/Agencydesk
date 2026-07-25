@@ -107,6 +107,9 @@ export default function DependencyFlowchart({ projectId, onClose }) {
                 <marker id="arrowhead" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                   <path d="M0,0 L8,4 L0,8 Z" fill="#94a3b8" />
                 </marker>
+                <marker id="subtask-arrowhead" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0,0 L8,4 L0,8 Z" fill="#c4b5fd" />
+                </marker>
               </defs>
 
               {graph.edges.map((e, i) => {
@@ -124,16 +127,17 @@ export default function DependencyFlowchart({ projectId, onClose }) {
               })}
 
               {graph.tasks.filter((t) => t.parent_task_id).map((t) => {
-                const from = layout.positions[t.parent_task_id];
-                const to = layout.positions[t.id];
+                const from = layout.positions[t.id];       // starts at the subtask
+                const to = layout.positions[t.parent_task_id]; // ends at, and points at, the parent
                 if (!from || !to) return null;
-                const x1 = from.x + BOX_W, y1 = from.y + BOX_H / 2;
-                const x2 = to.x, y2 = to.y + BOX_H / 2;
+                const x1 = from.x, y1 = from.y + BOX_H / 2;
+                const x2 = to.x + BOX_W, y2 = to.y + BOX_H / 2;
                 const midX = (x1 + x2) / 2;
                 return (
                   <path key={`subtask-${t.id}`}
                         d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
-                        fill="none" stroke="#c4b5fd" strokeWidth="2" strokeDasharray="4 3" />
+                        fill="none" stroke="#c4b5fd" strokeWidth="2" strokeDasharray="4 3"
+                        markerEnd="url(#subtask-arrowhead)" />
                 );
               })}
 

@@ -73,6 +73,9 @@ def create_task(project_id: str, body: schemas.TaskCreate,
         parent = get_task_or_404(db, session, body.parent_task_id)
         if parent.project_id != project.id:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Parent task must be in the same project")
+        if parent.parent_task_id:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                 "A subtask can't itself have subtasks - only one level of nesting is allowed.")
 
     task = models.Task(
         agency_id=session.agency_id, project_id=project.id, title=body.title,
@@ -262,6 +265,9 @@ def create_dependency(task_id: str, body: DependencyCreate,
     task = get_task_or_404(db, session, task_id)
     depends_on = get_task_or_404(db, session, body.depends_on_task_id)
 
+    if task.parent_task_id or depends_on.parent_task_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                             "Subtasks can't have dependencies - only top-level tasks can.")
     if task.id == depends_on.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A task can't depend on itself")
     if task.project_id != depends_on.project_id:
@@ -341,6 +347,16 @@ def delete_task(task_id: str, session: SessionContext = Depends(require_agency_s
     task_title = task.title
     assignee_user_id = task.assignee_user_id
     project = db.query(models.Project).get(task.project_id)
+
+    # A task can be the CURRENT live instance of a recurring series
+    # (RecurringTaskTemplate.current_task_id is a real foreign key to it) -
+    # deleting it directly, rather than through the recurring-task deletion
+    # endpoint, would otherwise hit an unhandled foreign-key violation.
+    # Detach it, same non-destructive behavior as deleting the recurrence
+    # itself.
+    db.query(models.RecurringTaskTemplate).filter(
+        models.RecurringTaskTemplate.current_task_id == task_id
+    ).update({models.RecurringTaskTemplate.current_task_id: None}, synchronize_session=False)
 
     db.query(models.TaskDependency).filter(
         (models.TaskDependency.task_id == task_id) | (models.TaskDependency.depends_on_task_id == task_id)

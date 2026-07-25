@@ -30,6 +30,7 @@ export default function ProjectBoard() {
   const [activeTaskId, setActiveTaskId] = useState(null);
   const [showMessageClient, setShowMessageClient] = useState(false);
   const [showAutomations, setShowAutomations] = useState(false);
+  const [myRecurringTaskOnThisProject, setMyRecurringTaskOnThisProject] = useState(null);
   const [showFlowchart, setShowFlowchart] = useState(false);
   const [editingDates, setEditingDates] = useState(false);
   const [dateForm, setDateForm] = useState({ start_date: "", due_date: "" });
@@ -70,6 +71,14 @@ export default function ProjectBoard() {
     load();
     const interval = setInterval(() => load(true), 5000);
     return () => clearInterval(interval);
+  }, [projectId]);
+
+  useEffect(() => {
+    if (session.role !== "agency_admin") return;
+    api.listRecurringTasks(session.access_token).then((all) => {
+      const mine = all.find((r) => r.project_id === projectId && r.assignee_user_id === session.user_id);
+      setMyRecurringTaskOnThisProject(mine || null);
+    }).catch(() => {});
   }, [projectId]);
 
   useEffect(() => {
@@ -175,7 +184,16 @@ export default function ProjectBoard() {
           {isStaff && <button className="btn secondary" onClick={() => setShowMessageClient(true)}><MessageSquare size={15} /> Message client</button>}
           {isStaff && <button className="btn secondary" onClick={() => setShowFlowchart(true)}><GitBranch size={15} /> Flowchart</button>}
           {isStaff && <Link to={`/projects/${projectId}/chat`} className="btn secondary"><MessagesSquare size={15} /> Team chat</Link>}
-          {isStaff && <button className="btn secondary" onClick={() => setShowAutomations(true)}><Repeat size={15} /> Automations</button>}
+          {isStaff && (
+            <button className="btn secondary" onClick={() => setShowAutomations(true)}>
+              <Repeat size={15} /> {isAdmin ? "Automations" : "Recurring Tasks"}
+            </button>
+          )}
+          {isAdmin && myRecurringTaskOnThisProject && (
+            <button className="btn secondary" onClick={() => setActiveTaskId(myRecurringTaskOnThisProject.current_task_id)}>
+              <Repeat size={15} /> My recurring task: {myRecurringTaskOnThisProject.title}
+            </button>
+          )}
           {isStaff && <button className="btn" onClick={() => setShowNewTask(true)}><Plus size={15} /> New task</button>}
           {isAdmin && <button className="btn danger" onClick={deleteThisProject}><Trash2 size={15} /> Delete project</button>}
         </div>

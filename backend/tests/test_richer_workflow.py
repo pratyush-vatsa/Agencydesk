@@ -613,6 +613,85 @@ def test_starting_your_own_timer_does_not_notify_yourself():
     assert not any(n["type"] == "timer_started" for n in notifs)
 
 
+def test_cannot_create_a_subtask_of_a_subtask():
+    agency = make_agency("Agency")
+    admin = make_user("admin@nonesttest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@nonesttest.dev", agency)
+
+    r = client.post(f"/projects/{project}/tasks", json={"title": "Parent"}, headers=auth_headers(token))
+    parent = r.json()["id"]
+    r = client.post(f"/projects/{project}/tasks", json={"title": "Subtask", "parent_task_id": parent},
+                     headers=auth_headers(token))
+    subtask = r.json()["id"]
+
+    r = client.post(f"/projects/{project}/tasks", json={"title": "Sub-subtask", "parent_task_id": subtask},
+                     headers=auth_headers(token))
+    assert r.status_code == 400
+
+
+def test_subtasks_cannot_have_dependencies():
+    agency = make_agency("Agency")
+    admin = make_user("admin@nosubdeptest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    token = login_and_select("admin@nosubdeptest.dev", agency)
+
+    r = client.post(f"/projects/{project}/tasks", json={"title": "Parent"}, headers=auth_headers(token))
+    parent = r.json()["id"]
+    r = client.post(f"/projects/{project}/tasks", json={"title": "Subtask", "parent_task_id": parent},
+                     headers=auth_headers(token))
+    subtask = r.json()["id"]
+    other_task = make_task(agency, project, title="Other")
+
+    r = client.post(f"/tasks/{subtask}/dependencies", json={"depends_on_task_id": other_task},
+                     headers=auth_headers(token))
+    assert r.status_code == 400
+    r = client.post(f"/tasks/{other_task}/dependencies", json={"depends_on_task_id": subtask},
+                     headers=auth_headers(token))
+    assert r.status_code == 400
+
+
+def test_deleting_the_current_task_of_a_recurring_series_does_not_crash():
+    """The exact bug this reproduces: RecurringTaskTemplate.current_task_id
+    is a real foreign key - deleting that task directly (not through the
+    recurring-task deletion endpoint) used to hit an unhandled foreign-key
+    violation, which is what a 'failed to fetch' / task silently not
+    actually deleting looks like from the browser."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@recurdeltest.dev")
+    member = make_user("member@recurdeltest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+    token = login_and_select("admin@recurdeltest.dev", agency)
+
+    r = client.post("/recurring-tasks", json={
+        "project_id": project, "title": "Weekly sync", "frequency": "weekly", "day_of_week": 0,
+        "assignee_user_id": member,
+    }, headers=auth_headers(token))
+    current_task_id = r.json()["current_task_id"]
+    template_id = r.json()["id"]
+
+    # Delete the task DIRECTLY, not via DELETE /recurring-tasks/{id}.
+    r = client.delete(f"/tasks/{current_task_id}", headers=auth_headers(token))
+    assert r.status_code == 200
+
+    d = db()
+    template = d.query(models.RecurringTaskTemplate).filter(models.RecurringTaskTemplate.id == template_id).first()
+    assert template is not None  # the recurring series itself survives
+    assert template.current_task_id is None  # just detached, not left dangling
+    d.close()
+
+
 def test_task_dependency_created_and_listed():
     agency = make_agency("Agency")
     admin = make_user("admin@deptest.dev")
