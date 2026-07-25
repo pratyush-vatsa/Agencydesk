@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { Plus, FolderKanban, ClipboardList, MessageSquare, LayoutTemplate } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
@@ -25,6 +25,7 @@ export default function ProjectsList() {
   const [startDate, setStartDate] = useState("");
   const [dueDate, setDueDate] = useState("");
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   async function load(silent = false) {
     try {
@@ -48,6 +49,14 @@ export default function ProjectsList() {
     const interval = setInterval(() => load(true), 5000);
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    const fromTemplate = searchParams.get("template");
+    if (fromTemplate) {
+      setTemplateId(fromTemplate);
+      setShowNew(true);
+    }
+  }, [searchParams]);
 
   async function createProject(e) {
     e.preventDefault();
@@ -148,6 +157,7 @@ export default function ProjectsList() {
             Both dates are visible to the client - if you change the due date later, they'll be notified.
           </p>
           <button className="btn">Create project</button>
+          <button type="button" className="btn secondary" style={{ marginLeft: 8 }} onClick={() => setShowNew(false)}>Cancel</button>
         </form>
       )}
 

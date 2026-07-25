@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Plus, Trash2, X, GitBranch } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
@@ -11,6 +12,7 @@ const emptyTask = {
 
 export default function Templates() {
   const { session } = useAuth();
+  const navigate = useNavigate();
   const [templates, setTemplates] = useState(null);
   const [error, setError] = useState("");
   const [showNew, setShowNew] = useState(false);
@@ -169,9 +171,9 @@ export default function Templates() {
         {templates?.map((t) => (
           <div key={t.id} className="card">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div style={{ cursor: "pointer" }} onClick={() => openDetail(t.id)}>
+              <div style={{ cursor: "pointer" }} onClick={() => navigate(`/projects?template=${t.id}`)}>
                 <div style={{ fontWeight: 600, textDecoration: "underline" }}>{t.name}</div>
-                <p className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>{t.task_count} tasks{t.description ? ` · ${t.description}` : ""}</p>
+                <p className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>{t.task_count} tasks{t.description ? ` · ${t.description}` : ""} · click to start a project from this</p>
               </div>
               <button className="btn secondary" onClick={() => remove(t.id)}><Trash2 size={13} /></button>
             </div>
