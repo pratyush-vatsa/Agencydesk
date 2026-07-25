@@ -529,6 +529,72 @@ def test_export_returns_only_my_own_data():
     assert r.json()["profile"]["email"] == "admin@exporttest.dev"
 
 
+def test_agency_member_self_delete_removes_their_recurring_task_assignments():
+    """A real gap found during re-verification: the person could still
+    delete their own account, and the recurring task they were assigned to
+    would keep pointing at them forever - a dangling reference on a live,
+    still-firing recurring series."""
+    agency = make_agency("Recur Cleanup Agency")
+    admin = make_user("admin@recurcleanuptest.dev")
+    member = make_user("member@recurcleanuptest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+    admin_token = login_and_select("admin@recurcleanuptest.dev", agency)
+
+    r = client.post("/recurring-tasks", json={
+        "project_id": project, "title": "Weekly sync", "frequency": "weekly", "day_of_week": 0,
+        "assignee_user_id": member,
+    }, headers=auth_headers(admin_token))
+    template_id = r.json()["id"]
+    current_task_id = r.json()["current_task_id"]
+
+    member_token = login_and_select("member@recurcleanuptest.dev", agency)
+    client.post("/account/delete", json={"password": "password123"}, headers=auth_headers(member_token))
+
+    r = client.get("/recurring-tasks", headers=auth_headers(admin_token))
+    assert not any(rt["id"] == template_id for rt in r.json())
+
+    d = db()
+    assert d.query(models.RecurringTaskTemplate).filter(models.RecurringTaskTemplate.id == template_id).first() is None
+    # The current task instance survives, just detached.
+    task = d.query(models.Task).filter(models.Task.id == current_task_id).first()
+    assert task is not None
+    assert task.recurring_template_id is None
+    d.close()
+
+
+def test_admin_removing_a_member_also_removes_their_recurring_task_assignments():
+    agency = make_agency("Recur Cleanup Agency 2")
+    admin = make_user("admin@recurcleanuptest2.dev")
+    member = make_user("member@recurcleanuptest2.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+    admin_token = login_and_select("admin@recurcleanuptest2.dev", agency)
+
+    r = client.post("/recurring-tasks", json={
+        "project_id": project, "title": "Weekly sync", "frequency": "weekly", "day_of_week": 0,
+        "assignee_user_id": member,
+    }, headers=auth_headers(admin_token))
+    template_id = r.json()["id"]
+
+    client.delete(f"/projects/agency-members/{member}", headers=auth_headers(admin_token))
+
+    r = client.get("/recurring-tasks", headers=auth_headers(admin_token))
+    assert not any(rt["id"] == template_id for rt in r.json())
+
+
 def test_agency_member_self_delete_unassigns_and_notifies_admin():
     agency = make_agency("Member Self Delete Agency")
     admin = make_user("admin@memberselfdeltest.dev")

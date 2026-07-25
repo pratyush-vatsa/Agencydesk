@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { Plus, Users, UserMinus, MessageSquare, MessagesSquare, Repeat, GitBranch, Trash2 } from "lucide-react";
+import { Plus, Users, UserMinus, MessageSquare, MessagesSquare, Repeat, GitBranch, Trash2, ChevronDown, ChevronRight } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -31,6 +31,7 @@ export default function ProjectBoard() {
   const [showMessageClient, setShowMessageClient] = useState(false);
   const [showAutomations, setShowAutomations] = useState(false);
   const [myRecurringTaskOnThisProject, setMyRecurringTaskOnThisProject] = useState(null);
+  const [expandedTaskIds, setExpandedTaskIds] = useState(new Set());
   const [showFlowchart, setShowFlowchart] = useState(false);
   const [editingDates, setEditingDates] = useState(false);
   const [dateForm, setDateForm] = useState({ start_date: "", due_date: "" });
@@ -41,6 +42,19 @@ export default function ProjectBoard() {
   function memberName(userId) {
     const m = allMembers.find((m) => m.user_id === userId);
     return m ? m.name : null;
+  }
+
+  function subtasksOf(taskId) {
+    return tasks.filter((t) => t.parent_task_id === taskId);
+  }
+
+  function toggleExpanded(taskId, e) {
+    e.stopPropagation(); // don't also open the full task modal
+    setExpandedTaskIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId); else next.add(taskId);
+      return next;
+    });
   }
 
   async function load(silent = false) {
@@ -332,6 +346,28 @@ export default function ProjectBoard() {
                     {t.due_date && <span>Due {t.due_date}</span>}
                   </div>
                   {t.start_date && <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>Starts {t.start_date}</div>}
+                  {subtasksOf(t.id).length > 0 && (
+                    <>
+                      <button className="btn secondary" style={{ padding: "2px 8px", marginTop: 8, fontSize: 11 }}
+                              onClick={(e) => toggleExpanded(t.id, e)}>
+                        {expandedTaskIds.has(t.id) ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                        {" "}{subtasksOf(t.id).length} subtask{subtasksOf(t.id).length === 1 ? "" : "s"}
+                      </button>
+                      {expandedTaskIds.has(t.id) && (
+                        <div style={{ marginTop: 6, marginLeft: 4, borderLeft: "2px solid var(--line)", paddingLeft: 10 }}
+                             onClick={(e) => e.stopPropagation()}>
+                          {subtasksOf(t.id).map((s) => (
+                            <div key={s.id} onClick={() => setActiveTaskId(s.id)}
+                                 style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
+                                          fontSize: 11.5, marginBottom: 4, cursor: "pointer" }}>
+                              <span>{s.title}</span>
+                              <span className={`pill status-${s.status}`} style={{ fontSize: 9 }}>{s.status.replace("_", " ")}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               ))}
             {tasks.filter((t) => t.status === status && !t.parent_task_id).length === 0 && <p className="muted" style={{ fontSize: 12 }}>Nothing here</p>}

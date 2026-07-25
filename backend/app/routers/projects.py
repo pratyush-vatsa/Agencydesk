@@ -257,6 +257,25 @@ def remove_agency_member(user_id: str, mode: str = "remove",
         models.ProjectAssignment.user_id == user_id,
     ).delete()
 
+    # A recurring task requires a real, current assignee (no sensible
+    # default to reassign to automatically) - so if the person it's
+    # assigned to is being removed/put on standby, the recurring series
+    # itself is removed too. Its CURRENT live task instance survives,
+    # just detached - same non-destructive behavior deleting a recurring
+    # template directly already has.
+    orphaned_templates = (
+        db.query(models.RecurringTaskTemplate)
+        .filter(models.RecurringTaskTemplate.agency_id == session.agency_id,
+                models.RecurringTaskTemplate.assignee_user_id == user_id)
+        .all()
+    )
+    for template in orphaned_templates:
+        if template.current_task_id:
+            current_task = db.query(models.Task).get(template.current_task_id)
+            if current_task:
+                current_task.recurring_template_id = None
+        db.delete(template)
+
     affected_tasks = (
         db.query(models.Task)
         .filter(models.Task.agency_id == session.agency_id, models.Task.assignee_user_id == user_id)

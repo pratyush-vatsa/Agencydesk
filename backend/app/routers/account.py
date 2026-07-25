@@ -121,6 +121,20 @@ def delete_my_account(body: DeleteAccountRequest, session: SessionContext = Depe
                 models.ProjectAssignment.agency_id == agency_id,
                 models.ProjectAssignment.user_id == user.id,
             ).delete()
+
+            orphaned_templates = (
+                db.query(models.RecurringTaskTemplate)
+                .filter(models.RecurringTaskTemplate.agency_id == agency_id,
+                        models.RecurringTaskTemplate.assignee_user_id == user.id)
+                .all()
+            )
+            for template in orphaned_templates:
+                if template.current_task_id:
+                    current_task = db.query(models.Task).get(template.current_task_id)
+                    if current_task:
+                        current_task.recurring_template_id = None
+                db.delete(template)
+
             affected_tasks = (
                 db.query(models.Task)
                 .filter(models.Task.agency_id == agency_id, models.Task.assignee_user_id == user.id)
