@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
-import { Plus, Users, UserMinus, MessageSquare, Repeat, GitBranch, Trash2 } from "lucide-react";
+import { useParams, useNavigate, Link } from "react-router-dom";
+import { Plus, Users, UserMinus, MessageSquare, MessagesSquare, Repeat, GitBranch, Trash2 } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -174,6 +174,7 @@ export default function ProjectBoard() {
           {isStaff && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}><Users size={15} /> Team</button>}
           {isStaff && <button className="btn secondary" onClick={() => setShowMessageClient(true)}><MessageSquare size={15} /> Message client</button>}
           {isStaff && <button className="btn secondary" onClick={() => setShowFlowchart(true)}><GitBranch size={15} /> Flowchart</button>}
+          {isStaff && <Link to={`/projects/${projectId}/chat`} className="btn secondary"><MessagesSquare size={15} /> Team chat</Link>}
           {isStaff && <button className="btn secondary" onClick={() => setShowAutomations(true)}><Repeat size={15} /> Automations</button>}
           {isStaff && <button className="btn" onClick={() => setShowNewTask(true)}><Plus size={15} /> New task</button>}
           {isAdmin && <button className="btn danger" onClick={deleteThisProject}><Trash2 size={15} /> Delete project</button>}

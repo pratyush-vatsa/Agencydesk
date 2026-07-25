@@ -634,6 +634,26 @@ def notify_branding_changed(db: Session, *, agency_id: str, actor_user_id: str, 
 
 # ---- client / team messaging ----
 
+def notify_team_message_posted(db: Session, *, agency_id: str, project_id: str, member_ids: set,
+                                author_name: str, actor_user_id: str, preview: str):
+    """Every OTHER member of the project's team gets a real-time
+    notification - a group chat where messages silently sit unless you
+    happen to have the tab open isn't actually real-time collaboration."""
+    for uid in member_ids:
+        if uid == actor_user_id:
+            continue
+        _create(db, agency_id=agency_id, user_id=uid, type="team_message_posted",
+                title=f"{author_name} posted in the team chat",
+                project_id=project_id, detail={"actor": author_name, "preview": preview[:140]})
+
+
+def notify_direct_message_sent(db: Session, *, agency_id: str, recipient_user_id: str, sender_name: str,
+                                preview: str, task_id: str = None, project_id: str = None):
+    _create(db, agency_id=agency_id, user_id=recipient_user_id, type="direct_message_sent",
+            title=f"{sender_name} sent you a message", project_id=project_id, task_id=task_id,
+            detail={"actor": sender_name, "preview": preview[:140]})
+
+
 def notify_client_message(db: Session, *, agency_id: str, client_id: str, sender_is_client: bool,
                            sender_name: str, actor_user_id: str, body_text: str = "",
                            conversation_label: str = "General"):

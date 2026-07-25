@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..database import get_db
 from ..deps import require_agency_staff, SessionContext
+from ..notifications import notify_direct_message_sent
 
 router = APIRouter(prefix="/direct-messages", tags=["direct-messages"])
 
@@ -151,6 +152,12 @@ def send_direct_message(body: DirectMessageIn, session: SessionContext = Depends
     )
     db.add(msg)
     db.commit()
+
+    sender = db.query(models.User).get(session.user_id)
+    notify_direct_message_sent(db, agency_id=session.agency_id, recipient_user_id=body.recipient_user_id,
+                                sender_name=sender.name, preview=body.body,
+                                task_id=body.task_id, project_id=body.project_id)
+    db.commit()
     return {"status": "sent", "id": msg.id}
 
 
@@ -178,6 +185,12 @@ def send_direct_message_with_attachment(
         attachment_filename=file.filename, attachment_content_type=file.content_type,
     )
     db.add(msg)
+    db.commit()
+
+    sender = db.query(models.User).get(session.user_id)
+    notify_direct_message_sent(db, agency_id=session.agency_id, recipient_user_id=recipient_user_id,
+                                sender_name=sender.name, preview=caption or f"sent {file.filename}",
+                                task_id=task_id or None, project_id=project_id or None)
     db.commit()
     return {"status": "sent", "id": msg.id}
 

@@ -597,13 +597,14 @@ class Notification(Base):
 
 
 class TeamMessage(Base):
-    """Agency-internal chat between staff - separate from anything
-    client-facing. A simple flat agency-wide channel (not per-project) is
-    enough for this scope; every active agency_admin/agency_member sees the
-    same stream."""
+    """Per-project chat between staff assigned to that project - separate
+    from anything client-facing. Each project gets its own stream;
+    membership in the project (same rule task lists already use) is what
+    grants access, not just being staff in the agency."""
     __tablename__ = "team_messages"
     id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
     agency_id = Column(UUID(as_uuid=False), ForeignKey("agencies.id"), nullable=False)
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id"), nullable=False)
     author_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
     body = Column(Text, nullable=True)  # nullable: a message can be attachment/poll-only
     attachment_url = Column(String, nullable=True)

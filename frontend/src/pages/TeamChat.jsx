@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useParams, Link } from "react-router-dom";
 import { Send, Paperclip, BarChart3, Smile, MessageCircle, Plus, X, Download } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
@@ -10,7 +10,9 @@ const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function TeamChat() {
   const { session } = useAuth();
+  const { projectId } = useParams();
   const [messages, setMessages] = useState(null);
+  const [project, setProject] = useState(null);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
   const [pickerFor, setPickerFor] = useState(null);
@@ -23,17 +25,22 @@ export default function TeamChat() {
 
   async function load(silent = false) {
     try {
-      setMessages(await api.listTeamChat(session.access_token));
+      setMessages(await api.listTeamChat(session.access_token, projectId));
     } catch (err) {
       if (!silent) setError(err.message);
     }
   }
 
   useEffect(() => {
+    if (!projectId) return;
+    api.getProject(session.access_token, projectId).then(setProject).catch(() => {});
+  }, [projectId]);
+
+  useEffect(() => {
     load();
     const interval = setInterval(() => load(true), 4000);
     return () => clearInterval(interval);
-  }, []);
+  }, [projectId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -43,7 +50,7 @@ export default function TeamChat() {
     e.preventDefault();
     if (!text.trim()) return;
     try {
-      await api.postTeamChat(session.access_token, text);
+      await api.postTeamChat(session.access_token, projectId, text);
       setText("");
       load();
     } catch (err) { setError(err.message); }
@@ -54,7 +61,7 @@ export default function TeamChat() {
     if (!file) return;
     setUploading(true);
     try {
-      await api.sendTeamMessageWithAttachment(session.access_token, file, "");
+      await api.sendTeamMessageWithAttachment(session.access_token, projectId, file, "");
       load();
     } catch (err) { setError(err.message); }
     finally { setUploading(false); fileInputRef.current.value = ""; }
@@ -73,7 +80,7 @@ export default function TeamChat() {
     const options = pollOptions.map((o) => o.trim()).filter(Boolean);
     if (options.length < 2) { setError("A poll needs at least 2 options."); return; }
     try {
-      await api.createTeamPoll(session.access_token, pollQuestion, options);
+      await api.createTeamPoll(session.access_token, projectId, pollQuestion, options);
       setShowPollForm(false); setPollQuestion(""); setPollOptions(["", ""]);
       load();
     } catch (err) { setError(err.message); }
@@ -94,8 +101,8 @@ export default function TeamChat() {
     <Shell accent="indigo">
       <div className="top-row">
         <div>
-          <h1>Team chat</h1>
-          <p className="muted" style={{ marginTop: 6 }}>Internal chat for {session.agency_name} - not visible to any client.</p>
+          <h1>Team chat{project ? `: ${project.name}` : ""}</h1>
+          <p className="muted" style={{ marginTop: 6 }}>Only staff assigned to this project can see this - not visible to any client.</p>
         </div>
         <Link to="/direct-messages" className="btn secondary"><MessageCircle size={15} /> Private messages</Link>
       </div>

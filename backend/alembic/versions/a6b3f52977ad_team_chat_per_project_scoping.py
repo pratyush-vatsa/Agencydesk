@@ -1,8 +1,8 @@
-"""white-labeling, employee records, domain matching, billing receipts, group chat attachments/reactions/polls, 1:1 direct messages
+"""team chat per-project scoping
 
-Revision ID: d17b9490a8e7
+Revision ID: a6b3f52977ad
 Revises: 
-Create Date: 2026-07-24 18:40:44.163664
+Create Date: 2026-07-25 06:47:33.440359
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'd17b9490a8e7'
+revision: str = 'a6b3f52977ad'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -212,19 +212,6 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('agency_id')
     )
-    op.create_table('team_messages',
-    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('author_user_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('body', sa.Text(), nullable=True),
-    sa.Column('attachment_url', sa.String(), nullable=True),
-    sa.Column('attachment_filename', sa.String(), nullable=True),
-    sa.Column('attachment_content_type', sa.String(), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
-    sa.ForeignKeyConstraint(['author_user_id'], ['users.id'], ),
-    sa.PrimaryKeyConstraint('id')
-    )
     op.create_table('webhook_subscriptions',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -337,26 +324,6 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('id', 'agency_id', name='uq_project_id_agency')
     )
-    op.create_table('team_message_polls',
-    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('message_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('question', sa.String(), nullable=False),
-    sa.ForeignKeyConstraint(['message_id'], ['team_messages.id'], ),
-    sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('message_id')
-    )
-    op.create_table('team_message_reactions',
-    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('message_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('emoji', sa.String(), nullable=False),
-    sa.ForeignKeyConstraint(['message_id'], ['team_messages.id'], ),
-    sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
-    sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('message_id', 'user_id', 'emoji', name='uq_team_reaction_message_user_emoji')
-    )
     op.create_table('intake_form_submissions',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -448,13 +415,19 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('id', 'agency_id', name='uq_task_id_agency')
     )
-    op.create_table('team_message_poll_options',
+    op.create_table('team_messages',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('poll_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('text', sa.String(), nullable=False),
-    sa.Column('sort_order', sa.Integer(), nullable=False),
-    sa.ForeignKeyConstraint(['poll_id'], ['team_message_polls.id'], ),
+    sa.Column('project_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('author_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('body', sa.Text(), nullable=True),
+    sa.Column('attachment_url', sa.String(), nullable=True),
+    sa.Column('attachment_filename', sa.String(), nullable=True),
+    sa.Column('attachment_content_type', sa.String(), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['agency_id'], ['agencies.id'], ),
+    sa.ForeignKeyConstraint(['author_user_id'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('comments',
@@ -527,17 +500,25 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('task_id', 'depends_on_task_id', name='uq_task_dependency_pair')
     )
-    op.create_table('team_message_poll_votes',
+    op.create_table('team_message_polls',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('poll_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('option_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('message_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('question', sa.String(), nullable=False),
+    sa.ForeignKeyConstraint(['message_id'], ['team_messages.id'], ),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('message_id')
+    )
+    op.create_table('team_message_reactions',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('message_id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.ForeignKeyConstraint(['option_id'], ['team_message_poll_options.id'], ),
-    sa.ForeignKeyConstraint(['poll_id'], ['team_message_polls.id'], ),
+    sa.Column('emoji', sa.String(), nullable=False),
+    sa.ForeignKeyConstraint(['message_id'], ['team_messages.id'], ),
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('poll_id', 'user_id', name='uq_team_poll_vote_poll_user')
+    sa.UniqueConstraint('message_id', 'user_id', 'emoji', name='uq_team_reaction_message_user_emoji')
     )
     op.create_table('time_entries',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
@@ -572,28 +553,50 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
+    op.create_table('team_message_poll_options',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('poll_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('text', sa.String(), nullable=False),
+    sa.Column('sort_order', sa.Integer(), nullable=False),
+    sa.ForeignKeyConstraint(['poll_id'], ['team_message_polls.id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_table('team_message_poll_votes',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('poll_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('option_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.ForeignKeyConstraint(['option_id'], ['team_message_poll_options.id'], ),
+    sa.ForeignKeyConstraint(['poll_id'], ['team_message_polls.id'], ),
+    sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('poll_id', 'user_id', name='uq_team_poll_vote_poll_user')
+    )
     # ### end Alembic commands ###
 
 
 def downgrade() -> None:
     # ### commands auto generated by Alembic - please adjust! ###
+    op.drop_table('team_message_poll_votes')
+    op.drop_table('team_message_poll_options')
     op.drop_table('timer_sessions')
     op.drop_table('time_entries')
-    op.drop_table('team_message_poll_votes')
+    op.drop_table('team_message_reactions')
+    op.drop_table('team_message_polls')
     op.drop_table('task_dependencies')
     op.drop_table('project_requests')
     op.drop_table('intake_submission_files')
     op.drop_table('file_attachments')
     op.drop_table('comments')
-    op.drop_table('team_message_poll_options')
+    op.drop_table('team_messages')
     op.drop_table('tasks')
     op.drop_table('recurring_task_templates')
     op.drop_table('project_template_task_dependencies')
     op.drop_table('project_standups')
     op.drop_table('project_assignments')
     op.drop_table('intake_form_submissions')
-    op.drop_table('team_message_reactions')
-    op.drop_table('team_message_polls')
     op.drop_table('projects')
     op.drop_table('project_template_tasks')
     op.drop_index('uq_pending_invite_slot', table_name='invites', postgresql_where=sa.text("status = 'pending'"))
@@ -604,7 +607,6 @@ def downgrade() -> None:
     op.drop_table('client_memberships')
     op.drop_table('client_log_entries')
     op.drop_table('webhook_subscriptions')
-    op.drop_table('team_messages')
     op.drop_table('slack_integrations')
     op.drop_table('project_templates')
     op.drop_table('notifications')

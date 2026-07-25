@@ -1,8 +1,52 @@
 """Rich group chat (reactions, polls) and 1:1 private direct messages."""
 from .conftest import (
     client, auth_headers, login_and_select,
-    make_agency, make_user, make_agency_membership, make_client_company, make_project, make_task,
+    make_agency, make_user, make_agency_membership, make_client_company, make_project, make_task, db,
 )
+from app import models
+
+
+def test_team_chat_blocked_for_a_member_not_on_the_project():
+    agency = make_agency("Agency")
+    admin = make_user("admin@chataccesstest.dev")
+    member = make_user("member@chataccesstest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    admin_token = login_and_select("admin@chataccesstest.dev", agency)
+    member_token = login_and_select("member@chataccesstest.dev", agency)
+
+    client.post(f"/projects/{project}/chat", json={"body": "hello"}, headers=auth_headers(admin_token))
+
+    r = client.get(f"/projects/{project}/chat", headers=auth_headers(member_token))
+    assert r.status_code == 403
+
+
+def test_team_chat_message_notifies_other_project_members_not_the_author():
+    agency = make_agency("Agency")
+    admin = make_user("admin@chatnotiftest.dev")
+    member = make_user("member@chatnotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=admin))
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+    admin_token = login_and_select("admin@chatnotiftest.dev", agency)
+    member_token = login_and_select("member@chatnotiftest.dev", agency)
+
+    client.post(f"/projects/{project}/chat", json={"body": "hey team"}, headers=auth_headers(admin_token))
+
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert any(n["type"] == "team_message_posted" for n in notifs)
+
+    # The author never notifies themselves.
+    own_notifs = client.get("/notifications", headers=auth_headers(admin_token)).json()
+    assert not any(n["type"] == "team_message_posted" for n in own_notifs)
 
 
 def test_team_chat_reaction_toggles_on_and_off():
@@ -11,22 +55,29 @@ def test_team_chat_reaction_toggles_on_and_off():
     member = make_user("member@chatreacttest.dev")
     make_agency_membership(admin, agency, role="agency_admin")
     make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
     admin_token = login_and_select("admin@chatreacttest.dev", agency)
     member_token = login_and_select("member@chatreacttest.dev", agency)
 
-    r = client.post("/team/chat", json={"body": "Standup notes for today"}, headers=auth_headers(admin_token))
+    r = client.post(f"/projects/{project}/chat", json={"body": "Standup notes for today"},
+                     headers=auth_headers(admin_token))
     message_id = r.json()["id"]
 
-    r = client.post(f"/team/chat/{message_id}/reactions", json={"emoji": "👍"}, headers=auth_headers(member_token))
+    r = client.post(f"/team-chat/{message_id}/reactions", json={"emoji": "👍"}, headers=auth_headers(member_token))
     assert r.json()["status"] == "added"
 
-    r = client.get("/team/chat", headers=auth_headers(member_token))
+    r = client.get(f"/projects/{project}/chat", headers=auth_headers(member_token))
     msg = next(m for m in r.json() if m["id"] == message_id)
     assert msg["reactions"] == [{"emoji": "👍", "count": 1, "reacted_by_me": True}]
 
-    r = client.post(f"/team/chat/{message_id}/reactions", json={"emoji": "👍"}, headers=auth_headers(member_token))
+    r = client.post(f"/team-chat/{message_id}/reactions", json={"emoji": "👍"}, headers=auth_headers(member_token))
     assert r.json()["status"] == "removed"
-    r = client.get("/team/chat", headers=auth_headers(member_token))
+    r = client.get(f"/projects/{project}/chat", headers=auth_headers(member_token))
     msg = next(m for m in r.json() if m["id"] == message_id)
     assert msg["reactions"] == []
 
@@ -37,32 +88,39 @@ def test_team_chat_poll_create_and_vote():
     member = make_user("member@polltest.dev")
     make_agency_membership(admin, agency, role="agency_admin")
     make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
     admin_token = login_and_select("admin@polltest.dev", agency)
     member_token = login_and_select("member@polltest.dev", agency)
 
-    r = client.post("/team/chat/poll", json={"question": "Lunch on Friday?", "options": ["Pizza", "Sushi", "Tacos"]},
+    r = client.post(f"/projects/{project}/chat/poll",
+                     json={"question": "Lunch on Friday?", "options": ["Pizza", "Sushi", "Tacos"]},
                      headers=auth_headers(admin_token))
     assert r.status_code == 200
     poll_id = r.json()["poll_id"]
 
-    r = client.get("/team/chat", headers=auth_headers(admin_token))
+    r = client.get(f"/projects/{project}/chat", headers=auth_headers(admin_token))
     poll_msg = next(m for m in r.json() if m["poll"] and m["poll"]["id"] == poll_id)
     sushi_option = next(o for o in poll_msg["poll"]["options"] if o["text"] == "Sushi")
 
-    r = client.post(f"/team/chat/polls/{poll_id}/vote", json={"option_id": sushi_option["id"]},
+    r = client.post(f"/team-chat/polls/{poll_id}/vote", json={"option_id": sushi_option["id"]},
                      headers=auth_headers(member_token))
     assert r.status_code == 200
 
-    r = client.get("/team/chat", headers=auth_headers(member_token))
+    r = client.get(f"/projects/{project}/chat", headers=auth_headers(member_token))
     poll_msg = next(m for m in r.json() if m["poll"] and m["poll"]["id"] == poll_id)
     sushi_option = next(o for o in poll_msg["poll"]["options"] if o["text"] == "Sushi")
     assert sushi_option["votes"] == 1
     assert poll_msg["poll"]["my_vote_option_id"] == sushi_option["id"]
 
     pizza_option = next(o for o in poll_msg["poll"]["options"] if o["text"] == "Pizza")
-    client.post(f"/team/chat/polls/{poll_id}/vote", json={"option_id": pizza_option["id"]},
+    client.post(f"/team-chat/polls/{poll_id}/vote", json={"option_id": pizza_option["id"]},
                 headers=auth_headers(member_token))
-    r = client.get("/team/chat", headers=auth_headers(member_token))
+    r = client.get(f"/projects/{project}/chat", headers=auth_headers(member_token))
     poll_msg = next(m for m in r.json() if m["poll"] and m["poll"]["id"] == poll_id)
     options_by_text = {o["text"]: o["votes"] for o in poll_msg["poll"]["options"]}
     assert options_by_text["Pizza"] == 1
@@ -73,11 +131,29 @@ def test_poll_requires_at_least_two_options():
     agency = make_agency("Agency")
     admin = make_user("admin@polltest2.dev")
     make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
     token = login_and_select("admin@polltest2.dev", agency)
 
-    r = client.post("/team/chat/poll", json={"question": "Bad poll", "options": ["Only one"]},
+    r = client.post(f"/projects/{project}/chat/poll", json={"question": "Bad poll", "options": ["Only one"]},
                      headers=auth_headers(token))
     assert r.status_code == 400
+
+
+def test_direct_message_notifies_the_recipient():
+    agency = make_agency("Agency")
+    a = make_user("a@dmnotiftest.dev")
+    b = make_user("b@dmnotiftest.dev")
+    make_agency_membership(a, agency, role="agency_admin")
+    make_agency_membership(b, agency, role="agency_member")
+    a_token = login_and_select("a@dmnotiftest.dev", agency)
+    b_token = login_and_select("b@dmnotiftest.dev", agency)
+
+    client.post("/direct-messages", json={"recipient_user_id": b, "body": "you there?"},
+                headers=auth_headers(a_token))
+
+    notifs = client.get("/notifications", headers=auth_headers(b_token)).json()
+    assert any(n["type"] == "direct_message_sent" for n in notifs)
 
 
 def test_direct_message_thread_is_private_and_scoped_by_task():
