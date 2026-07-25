@@ -451,6 +451,110 @@ def test_dependency_graph_blocked_for_unassigned_member():
     assert r.status_code == 403
 
 
+def test_task_start_date_change_notifies_assignee():
+    agency = make_agency("Agency")
+    admin = make_user("admin@startdatenotiftest.dev")
+    member = make_user("member@startdatenotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    task = make_task(agency, project, title="Task", assignee_user_id=member)
+    token = login_and_select("admin@startdatenotiftest.dev", agency)
+
+    r = client.patch(f"/tasks/{task}", json={"start_date": "2026-05-01"}, headers=auth_headers(token))
+    assert r.status_code == 200
+
+    member_token = login_and_select("member@startdatenotiftest.dev", agency)
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert any(n["type"] == "task_start_date_changed" for n in notifs)
+
+
+def test_task_visibility_change_notifies_assignee_and_client_when_now_visible():
+    agency = make_agency("Agency")
+    admin = make_user("admin@visnotiftest.dev")
+    member = make_user("member@visnotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    client_contact = make_user("client@visnotiftest.dev")
+    make_client_membership(client_contact, client_co, agency)
+    project = make_project(agency, client_co)
+    task = make_task(agency, project, title="Task", visibility="internal", assignee_user_id=member)
+    token = login_and_select("admin@visnotiftest.dev", agency)
+
+    r = client.patch(f"/tasks/{task}", json={"visibility": "client_visible"}, headers=auth_headers(token))
+    assert r.status_code == 200
+
+    member_token = login_and_select("member@visnotiftest.dev", agency)
+    assert any(n["type"] == "task_visibility_changed"
+               for n in client.get("/notifications", headers=auth_headers(member_token)).json())
+
+    client_token = login_and_select("client@visnotiftest.dev", agency, kind="client", client_id=client_co)
+    assert any(n["type"] == "task_visibility_changed"
+               for n in client.get("/notifications", headers=auth_headers(client_token)).json())
+
+
+def test_adding_and_removing_a_dependency_notifies_assignee():
+    agency = make_agency("Agency")
+    admin = make_user("admin@depnotiftest.dev")
+    member = make_user("member@depnotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    blocker = make_task(agency, project, title="Design")
+    dependent = make_task(agency, project, title="Build", assignee_user_id=member)
+    token = login_and_select("admin@depnotiftest.dev", agency)
+
+    r = client.post(f"/tasks/{dependent}/dependencies", json={"depends_on_task_id": blocker},
+                     headers=auth_headers(token))
+    dependency_id = r.json()["id"]
+
+    member_token = login_and_select("member@depnotiftest.dev", agency)
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert any(n["type"] == "dependency_added" for n in notifs)
+
+    client.delete(f"/tasks/{dependent}/dependencies/{dependency_id}", headers=auth_headers(token))
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert any(n["type"] == "dependency_removed" for n in notifs)
+
+
+def test_starting_a_timer_on_someone_elses_task_notifies_them():
+    agency = make_agency("Agency")
+    admin = make_user("admin@timernotiftest.dev")
+    member = make_user("member@timernotiftest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    task = make_task(agency, project, title="Task", assignee_user_id=member)
+    token = login_and_select("admin@timernotiftest.dev", agency)
+
+    r = client.post(f"/tasks/{task}/timer/start", headers=auth_headers(token))
+    assert r.status_code == 200
+
+    member_token = login_and_select("member@timernotiftest.dev", agency)
+    notifs = client.get("/notifications", headers=auth_headers(member_token)).json()
+    assert any(n["type"] == "timer_started" for n in notifs)
+
+
+def test_starting_your_own_timer_does_not_notify_yourself():
+    agency = make_agency("Agency")
+    admin = make_user("admin@ownertimertest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    task = make_task(agency, project, title="Task", assignee_user_id=admin)
+    token = login_and_select("admin@ownertimertest.dev", agency)
+
+    r = client.post(f"/tasks/{task}/timer/start", headers=auth_headers(token))
+    assert r.status_code == 200
+
+    notifs = client.get("/notifications", headers=auth_headers(token)).json()
+    assert not any(n["type"] == "timer_started" for n in notifs)
+
+
 def test_task_dependency_created_and_listed():
     agency = make_agency("Agency")
     admin = make_user("admin@deptest.dev")

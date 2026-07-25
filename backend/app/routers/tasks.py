@@ -9,7 +9,8 @@ from ..deps import get_session, require_agency_staff, SessionContext, assignable
 from ..access import get_task_or_404, ensure_project_assignment
 from ..notifications import (
     notify_task_assigned, notify_task_created, notify_task_status_changed, notify_task_priority_changed,
-    notify_task_due_date_changed, notify_task_deleted,
+    notify_task_due_date_changed, notify_task_deleted, notify_task_start_date_changed,
+    notify_task_visibility_changed, notify_dependency_added, notify_dependency_removed,
 )
 from .projects import _get_project_or_404
 
@@ -120,6 +121,8 @@ def update_task(task_id: str, body: schemas.TaskUpdate,
     previous_status = task.status
     previous_priority = task.priority
     previous_due_date = task.due_date
+    previous_start_date = task.start_date
+    previous_visibility = task.visibility
 
     if ("status" in data and data["status"] != models.TaskStatus.todo
             and previous_status == models.TaskStatus.todo):
@@ -157,6 +160,12 @@ def update_task(task_id: str, body: schemas.TaskUpdate,
     if "due_date" in data and task.due_date != previous_due_date:
         notify_task_due_date_changed(db, agency_id=session.agency_id, task=task, project=project,
                                       actor_user_id=session.user_id, previous_due_date=previous_due_date)
+    if "start_date" in data and task.start_date != previous_start_date:
+        notify_task_start_date_changed(db, agency_id=session.agency_id, task=task, project=project,
+                                        actor_user_id=session.user_id, previous_start_date=previous_start_date)
+    if "visibility" in data and task.visibility != previous_visibility:
+        notify_task_visibility_changed(db, agency_id=session.agency_id, task=task, project=project,
+                                        actor_user_id=session.user_id, previous_visibility=previous_visibility.value)
     db.commit()
     return task
 
@@ -275,6 +284,11 @@ def create_dependency(task_id: str, body: DependencyCreate,
     db.add(dep)
     db.commit()
     db.refresh(dep)
+
+    project = db.query(models.Project).get(task.project_id)
+    notify_dependency_added(db, agency_id=session.agency_id, task=task, blocker_title=depends_on.title,
+                             project=project, actor_user_id=session.user_id)
+    db.commit()
     return {"status": "created", "id": dep.id}
 
 
@@ -289,8 +303,18 @@ def delete_dependency(task_id: str, dependency_id: str,
     )
     if not dep:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Dependency not found")
+
+    task = get_task_or_404(db, session, task_id)
+    blocker = db.query(models.Task).get(dep.depends_on_task_id)
+    project = db.query(models.Project).get(task.project_id)
+
     db.delete(dep)
     db.commit()
+
+    if blocker:
+        notify_dependency_removed(db, agency_id=session.agency_id, task=task, blocker_title=blocker.title,
+                                   project=project, actor_user_id=session.user_id)
+        db.commit()
     return {"status": "deleted"}
 
 

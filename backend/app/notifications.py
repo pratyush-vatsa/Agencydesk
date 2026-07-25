@@ -198,6 +198,68 @@ def notify_task_start_date_changed(db: Session, *, agency_id: str, task, project
                     title=title, project_id=project.id, task_id=task.id, detail=detail)
 
 
+def notify_task_visibility_changed(db: Session, *, agency_id: str, task, project, actor_user_id: str,
+                                    previous_visibility: str):
+    """
+    Switching internal<->client_visible is one of the highest-stakes edits
+    a task can get - it changes who can even see the thing exists. The
+    assignee and admins hear about it regardless of direction; the client
+    only gets pulled in if the task is NOW client-visible (there's nothing
+    to tell them if it just became internal - they simply stop seeing it,
+    same as any other client-visibility gate in this app).
+    """
+    actor = _name(db, actor_user_id)
+    new_visibility = task.visibility.value
+    title = f"\"{task.title}\" is now {new_visibility.replace('_', ' ')}"
+    detail = {"actor": actor, "task": task.title, "from": previous_visibility, "to": new_visibility}
+
+    notify_admins(db, agency_id=agency_id, title=title, project_id=project.id, task_id=task.id,
+                  exclude_user_id=actor_user_id, detail=detail)
+    if task.assignee_user_id and task.assignee_user_id != actor_user_id:
+        _create(db, agency_id=agency_id, user_id=task.assignee_user_id, type="task_visibility_changed",
+                title=title, project_id=project.id, task_id=task.id, detail=detail)
+    if task.visibility == models.Visibility.client_visible:
+        for uid in _client_contact_user_ids(db, project.client_id):
+            _create(db, agency_id=agency_id, user_id=uid, type="task_visibility_changed",
+                    title=f"\"{task.title}\" is now visible to you", project_id=project.id, task_id=task.id,
+                    detail=detail)
+
+
+def notify_dependency_added(db: Session, *, agency_id: str, task, blocker_title: str, project, actor_user_id: str):
+    actor = _name(db, actor_user_id)
+    title = f"\"{task.title}\" now depends on \"{blocker_title}\""
+    detail = {"actor": actor, "task": task.title, "depends_on": blocker_title}
+    notify_admins(db, agency_id=agency_id, title=title, project_id=project.id, task_id=task.id,
+                  exclude_user_id=actor_user_id, detail=detail)
+    if task.assignee_user_id and task.assignee_user_id != actor_user_id:
+        _create(db, agency_id=agency_id, user_id=task.assignee_user_id, type="dependency_added",
+                title=title, project_id=project.id, task_id=task.id, detail=detail)
+
+
+def notify_dependency_removed(db: Session, *, agency_id: str, task, blocker_title: str, project, actor_user_id: str):
+    actor = _name(db, actor_user_id)
+    title = f"\"{task.title}\" no longer depends on \"{blocker_title}\""
+    detail = {"actor": actor, "task": task.title, "removed_dependency": blocker_title}
+    notify_admins(db, agency_id=agency_id, title=title, project_id=project.id, task_id=task.id,
+                  exclude_user_id=actor_user_id, detail=detail)
+    if task.assignee_user_id and task.assignee_user_id != actor_user_id:
+        _create(db, agency_id=agency_id, user_id=task.assignee_user_id, type="dependency_removed",
+                title=title, project_id=project.id, task_id=task.id, detail=detail)
+
+
+def notify_timer_started(db: Session, *, agency_id: str, task, project, actor_user_id: str):
+    """Only relevant when someone OTHER than the assignee starts a timer on
+    a task (e.g. an admin double-checking effort, or a colleague pitching
+    in) - the assignee should know time is actively being logged against
+    their task by someone else."""
+    if not task.assignee_user_id or task.assignee_user_id == actor_user_id:
+        return
+    actor = _name(db, actor_user_id)
+    _create(db, agency_id=agency_id, user_id=task.assignee_user_id, type="timer_started",
+            title=f"{actor} started a timer on \"{task.title}\"",
+            project_id=project.id, task_id=task.id, detail={"actor": actor, "task": task.title})
+
+
 def notify_project_deleted(db: Session, *, agency_id: str, project_name: str, member_ids: set, actor_user_id: str):
     actor = _name(db, actor_user_id)
     for uid in member_ids:

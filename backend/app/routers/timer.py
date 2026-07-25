@@ -7,7 +7,7 @@ from .. import models
 from ..database import get_db
 from ..deps import require_agency_staff, SessionContext
 from ..access import get_task_or_404
-from ..notifications import notify_time_logged
+from ..notifications import notify_time_logged, notify_timer_started
 
 router = APIRouter(tags=["timer"])
 
@@ -42,6 +42,10 @@ def start_timer(task_id: str, session: SessionContext = Depends(require_agency_s
     db.add(timer)
     db.commit()
     db.refresh(timer)
+
+    project = db.query(models.Project).get(task.project_id)
+    notify_timer_started(db, agency_id=session.agency_id, task=task, project=project, actor_user_id=session.user_id)
+    db.commit()
     return {"id": timer.id, "task_id": timer.task_id, "started_at": timer.started_at.isoformat()}
 
 
