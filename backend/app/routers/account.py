@@ -162,6 +162,45 @@ def delete_my_account(body: DeleteAccountRequest, session: SessionContext = Depe
                     db.query(models.TimeEntry).filter(models.TimeEntry.task_id.in_(task_ids)).delete(synchronize_session=False)
                     db.query(models.FileAttachment).filter(models.FileAttachment.task_id.in_(task_ids)).delete(synchronize_session=False)
                     db.query(models.Comment).filter(models.Comment.task_id.in_(task_ids)).delete(synchronize_session=False)
+                # Chat history doesn't survive the closure either - both
+                # explicitly requested, and has to happen BEFORE the
+                # Project rows are deleted below, since TeamMessage.project_id
+                # is a real foreign key to projects.id.
+                team_message_ids = [
+                    r[0] for r in db.query(models.TeamMessage.id)
+                    .filter(models.TeamMessage.agency_id == agency_id).all()
+                ]
+                if team_message_ids:
+                    db.query(models.TeamMessagePollVote).filter(
+                        models.TeamMessagePollVote.poll_id.in_(
+                            db.query(models.TeamMessagePoll.id)
+                            .filter(models.TeamMessagePoll.message_id.in_(team_message_ids))
+                        )
+                    ).delete(synchronize_session=False)
+                    db.query(models.TeamMessagePollOption).filter(
+                        models.TeamMessagePollOption.poll_id.in_(
+                            db.query(models.TeamMessagePoll.id)
+                            .filter(models.TeamMessagePoll.message_id.in_(team_message_ids))
+                        )
+                    ).delete(synchronize_session=False)
+                    db.query(models.TeamMessagePoll).filter(
+                        models.TeamMessagePoll.message_id.in_(team_message_ids)
+                    ).delete(synchronize_session=False)
+                    db.query(models.TeamMessageReaction).filter(
+                        models.TeamMessageReaction.message_id.in_(team_message_ids)
+                    ).delete(synchronize_session=False)
+                db.query(models.TeamMessage).filter(models.TeamMessage.agency_id == agency_id).delete(synchronize_session=False)
+
+                direct_message_ids = [
+                    r[0] for r in db.query(models.DirectMessage.id)
+                    .filter(models.DirectMessage.agency_id == agency_id).all()
+                ]
+                if direct_message_ids:
+                    db.query(models.DirectMessageReaction).filter(
+                        models.DirectMessageReaction.message_id.in_(direct_message_ids)
+                    ).delete(synchronize_session=False)
+                db.query(models.DirectMessage).filter(models.DirectMessage.agency_id == agency_id).delete(synchronize_session=False)
+
                 db.query(models.Task).filter(models.Task.agency_id == agency_id).delete(synchronize_session=False)
                 db.query(models.ProjectAssignment).filter(models.ProjectAssignment.agency_id == agency_id).delete(synchronize_session=False)
                 db.query(models.ClientLogEntry).filter(models.ClientLogEntry.agency_id == agency_id).delete(synchronize_session=False)
@@ -177,6 +216,11 @@ def delete_my_account(body: DeleteAccountRequest, session: SessionContext = Depe
                     models.AgencyMembership.user_id != user.id,
                     models.AgencyMembership.status != models.MembershipStatus.removed,
                 ).update({models.AgencyMembership.status: models.MembershipStatus.removed}, synchronize_session=False)
+
+                # Notifications don't survive the closure either - the
+                # only ones left standing after this will be the fresh
+                # "agency closed" ones created further below.
+                db.query(models.Notification).filter(models.Notification.agency_id == agency_id).delete(synchronize_session=False)
 
                 client_ids = [
                     r[0] for r in db.query(models.Client.id).filter(models.Client.agency_id == agency_id).all()

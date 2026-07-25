@@ -588,6 +588,38 @@ def test_agency_admin_self_delete_with_other_admins_just_removes_that_admin():
     d.close()
 
 
+def test_last_admin_self_delete_wipes_chat_and_notification_history():
+    agency = make_agency("Chat Wipe Agency")
+    admin = make_user("admin@chatwipetest.dev")
+    member = make_user("member@chatwipetest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=admin))
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+
+    admin_token = login_and_select("admin@chatwipetest.dev", agency)
+    client.post(f"/projects/{project}/chat", json={"body": "team chat message"}, headers=auth_headers(admin_token))
+    client.post("/direct-messages", json={"recipient_user_id": member, "body": "dm message"},
+                headers=auth_headers(admin_token))
+
+    r = client.post("/account/delete", json={"password": "password123"}, headers=auth_headers(admin_token))
+    assert r.status_code == 200
+
+    d = db()
+    assert d.query(models.TeamMessage).filter(models.TeamMessage.agency_id == agency).count() == 0
+    assert d.query(models.DirectMessage).filter(models.DirectMessage.agency_id == agency).count() == 0
+    # The only notification left standing is the fresh "agency closed" one
+    # created AFTER the wipe - not any of the pre-closure chat history.
+    remaining = d.query(models.Notification).filter(models.Notification.agency_id == agency).all()
+    assert all(n.type == "agency_closed" for n in remaining)
+    d.close()
+
+
 def test_last_admin_self_delete_closes_agency_but_keeps_clients():
     agency = make_agency("Last Admin Agency")
     admin = make_user("admin@lastadmintest.dev")
