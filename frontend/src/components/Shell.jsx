@@ -1,5 +1,5 @@
 import { NavLink, useNavigate, useLocation } from "react-router-dom";
-import { FolderKanban, Users, Mail, LogOut, ClipboardList, MessageCircle, ArrowLeft, CreditCard, ShieldCheck, Landmark, Plug } from "lucide-react";
+import { FolderKanban, Users, Mail, LogOut, ClipboardList, MessageCircle, ArrowLeft, CreditCard, ShieldCheck, Landmark, Plug, User } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import Logo from "./Logo";
 import NotificationBell from "./NotificationBell";
@@ -72,6 +72,9 @@ export default function Shell({ children, accent = "teal" }) {
               </NavLink>
             </>
           )}
+          <NavLink to="/account" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
+            <User size={16} /> Account details
+          </NavLink>
           <NavLink to="/security" className={({ isActive }) => "navlink" + (isActive ? " active" : "")}>
             <ShieldCheck size={16} /> Security
           </NavLink>

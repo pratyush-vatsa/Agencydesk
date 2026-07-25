@@ -240,6 +240,7 @@ export const api = {
 
   // ---- employee record ----
   getMyMembership: (token) => request("/team/me", { token }),
+  getAccountDetails: (token) => request("/account/details", { token }),
   setEmployeeRecord: (token, userId, body) =>
     request(`/team/members/${userId}/employee-record`, { method: "PATCH", token, body }),
 

@@ -263,3 +263,61 @@ def delete_my_account(body: DeleteAccountRequest, session: SessionContext = Depe
     db.commit()
 
     return {"status": "account deleted"}
+
+
+@router.get("/details")
+def get_account_details(session: SessionContext = Depends(get_session), db: Session = Depends(get_db)):
+    """
+    A single, industry-standard 'Account Details' view - everything the
+    person submitted at signup/invite acceptance, shown back to them,
+    matching what basically every real application does. Genuinely
+    different content depending on role:
+    - agency_admin also sees the agency's own signup details (industry,
+      company size, website, phone, domain) - nobody had a way to see
+      these except the platform superadmin before this.
+    - agency_member sees their employee record (same data /team/me
+      already exposes, folded into one consolidated view here).
+    - client_user sees their own contact details plus the client
+      company's info they're associated with.
+    """
+    user = db.query(models.User).get(session.user_id)
+    details = {"name": user.name, "email": user.email, "role": session.role}
+
+    if session.role == "agency_admin":
+        agency = db.query(models.Agency).get(session.agency_id)
+        details["agency"] = {
+            "name": agency.name, "email_domain": agency.email_domain, "industry": agency.industry,
+            "company_size": agency.company_size, "website": agency.website, "phone": agency.phone,
+        }
+    elif session.role == "agency_member":
+        membership = (
+            db.query(models.AgencyMembership)
+            .filter(models.AgencyMembership.user_id == session.user_id,
+                    models.AgencyMembership.agency_id == session.agency_id)
+            .first()
+        )
+        if membership:
+            details["employee_record"] = {
+                "employee_id": membership.employee_id, "department": membership.department,
+                "job_title": membership.job_title, "phone": membership.phone,
+                "member_since": membership.created_at.isoformat(),
+            }
+    elif session.role == "client_user":
+        membership = (
+            db.query(models.ClientMembership)
+            .filter(models.ClientMembership.user_id == session.user_id,
+                    models.ClientMembership.client_id == session.client_id)
+            .first()
+        )
+        client_row = db.query(models.Client).get(session.client_id)
+        details["client_contact"] = {
+            "job_title": membership.job_title if membership else None,
+            "phone": membership.phone if membership else None,
+            "member_since": membership.created_at.isoformat() if membership else None,
+        }
+        details["company"] = {
+            "name": client_row.name if client_row else None,
+            "website": client_row.website if client_row else None,
+        }
+
+    return details

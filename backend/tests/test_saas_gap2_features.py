@@ -18,6 +18,71 @@ def test_signup_derives_email_domain_from_founder_email():
     d.close()
 
 
+def test_account_details_shows_agency_signup_info_to_admin():
+    """Item 19: an industry-standard 'Account Details' view - the admin
+    should see their agency's own signup details, which previously only
+    the platform superadmin could see anywhere."""
+    r = client.post("/signup", json={
+        "agency_name": "Account Details Co", "name": "Founder", "email": "founder@accountdetailstest.dev",
+        "password": "password123", "accepted_tos": True,
+        "industry": "Design", "company_size": "1-10", "website": "https://accountdetailstest.dev",
+        "phone": "555-0155",
+    })
+    login_token = r.json()["login_token"]
+    agency_id = r.json()["agency_id"]
+    token = client.post("/auth/select-context", json={"kind": "agency", "agency_id": agency_id},
+                         headers=auth_headers(login_token)).json()["access_token"]
+
+    r = client.get("/account/details", headers=auth_headers(token))
+    body = r.json()
+    assert body["name"] == "Founder"
+    assert body["email"] == "founder@accountdetailstest.dev"
+    assert body["agency"]["industry"] == "Design"
+    assert body["agency"]["email_domain"] == "accountdetailstest.dev"
+
+
+def test_account_details_shows_employee_record_to_member():
+    agency = make_agency("Account Details Member Agency")
+    admin = make_user("admin@accountdetailsmembertest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    admin_token = login_and_select("admin@accountdetailsmembertest.dev", agency)
+
+    r = client.post("/invites", json={"email": "member@accountdetailsmembertest.dev", "role": "agency_member"},
+                     headers=auth_headers(admin_token))
+    invite_token = r.json()["token"]
+    client.post("/invites/accept", json={"token": invite_token, "name": "Member", "password": "password123",
+                                           "job_title": "Copywriter", "phone": "555-0166"})
+
+    member_token = login_and_select("member@accountdetailsmembertest.dev", agency)
+    r = client.get("/account/details", headers=auth_headers(member_token))
+    body = r.json()
+    assert body["employee_record"]["job_title"] == "Copywriter"
+    assert body["employee_record"]["phone"] == "555-0166"
+
+
+def test_account_details_shows_contact_and_company_info_to_client():
+    agency = make_agency("Account Details Client Agency")
+    admin = make_user("admin@accountdetailsclienttest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    admin_token = login_and_select("admin@accountdetailsclienttest.dev", agency)
+
+    r = client.post("/clients", json={"name": "Client Co", "website": "https://clientco.dev"},
+                     headers=auth_headers(admin_token))
+    client_co = r.json()["id"]
+    r = client.post("/invites", json={"email": "contact@accountdetailsclienttest.dev", "role": "client_user",
+                                        "client_id": client_co}, headers=auth_headers(admin_token))
+    invite_token = r.json()["token"]
+    client.post("/invites/accept", json={"token": invite_token, "name": "Contact", "password": "password123",
+                                           "job_title": "Marketing Lead", "phone": "555-0177"})
+
+    client_token = login_and_select("contact@accountdetailsclienttest.dev", agency, kind="client", client_id=client_co)
+    r = client.get("/account/details", headers=auth_headers(client_token))
+    body = r.json()
+    assert body["client_contact"]["job_title"] == "Marketing Lead"
+    assert body["company"]["name"] == "Client Co"
+    assert body["company"]["website"] == "https://clientco.dev"
+
+
 def test_signup_captures_extra_agency_details():
     r = client.post("/signup", json={
         "agency_name": "Detailed Agency", "name": "Founder", "email": "founder@detailedagency.dev",

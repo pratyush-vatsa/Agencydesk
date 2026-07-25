@@ -15,6 +15,7 @@ import DirectMessages from "./pages/DirectMessages";
 import PlatformAdmin from "./pages/PlatformAdmin";
 import Billing from "./pages/Billing";
 import SecuritySettings from "./pages/SecuritySettings";
+import AccountDetails from "./pages/AccountDetails";
 import Terms from "./pages/Terms";
 import Privacy from "./pages/Privacy";
 import Templates from "./pages/Templates";
@@ -43,6 +44,7 @@ function AppRoutes() {
       <Route path="/direct-messages" element={<RequireSession><DirectMessages /></RequireSession>} />
       <Route path="/billing" element={<RequireSession><Billing /></RequireSession>} />
       <Route path="/security" element={<RequireSession><SecuritySettings /></RequireSession>} />
+      <Route path="/account" element={<RequireSession><AccountDetails /></RequireSession>} />
       <Route path="/platform" element={<PlatformAdmin />} />
       <Route path="/terms" element={<Terms />} />
       <Route path="/privacy" element={<Privacy />} />
