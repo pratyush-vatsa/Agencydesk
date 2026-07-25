@@ -313,6 +313,7 @@ class Task(Base):
     visibility = Column(Enum(Visibility), nullable=False, default=Visibility.internal)
     due_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
     last_deadline_reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
+    recurring_template_id = Column(UUID(as_uuid=False), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -839,10 +840,13 @@ class TimerSession(Base):
 
 
 class RecurringTaskTemplate(Base):
-    """'Every Monday, create a task for the weekly check-in' - a background
-    loop (see main.py) creates a real Task from this template whenever
-    next_run_at passes, then advances next_run_at to the following
-    occurrence."""
+    """'Every Monday, create a task for the weekly check-in' - a real Task
+    is created immediately when this template is created (current_task_id
+    points at it), so it behaves exactly like any other task from the
+    start - visible in task lists, trackable, loggable - rather than being
+    an invisible schedule until it first fires. A background loop (see
+    main.py) creates the NEXT real Task once next_run_at passes and
+    current_task_id is repointed at it."""
     __tablename__ = "recurring_task_templates"
     id = Column(UUID(as_uuid=False), primary_key=True, default=uid)
     agency_id = Column(UUID(as_uuid=False), nullable=False)
@@ -857,6 +861,7 @@ class RecurringTaskTemplate(Base):
     day_of_month = Column(Integer, nullable=True)  # 1-28, for monthly
     is_active = Column(Boolean, nullable=False, default=True)
     next_run_at = Column(DateTime(timezone=True), nullable=False)
+    current_task_id = Column(UUID(as_uuid=False), ForeignKey("tasks.id"), nullable=True)
     created_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

@@ -332,7 +332,7 @@ export default function ProjectBoard() {
         />
       )}
       {showAutomations && (
-        <ProjectAutomationsPanel projectId={projectId} members={allMembers} onClose={() => setShowAutomations(false)} />
+        <ProjectAutomationsPanel projectId={projectId} members={projectTeam} onClose={() => setShowAutomations(false)} />
       )}
       {showFlowchart && (
         <DependencyFlowchart projectId={projectId} onClose={() => setShowFlowchart(false)} />

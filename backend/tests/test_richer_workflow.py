@@ -797,12 +797,12 @@ def test_time_entry_approval_workflow():
     assert any(n["type"] == "time_entry_reviewed" for n in r.json())
 
 
-def test_recurring_task_assignee_gets_automatic_project_access():
-    """The exact reported bug: assigned to a recurring task in a project
-    they weren't otherwise on, and even manually adding them to the
-    project afterward still didn't fix it because the recurring task
-    itself was invisible to non-admins. This tests the project-access
-    half of the fix."""
+def test_recurring_task_rejects_assignee_who_is_not_a_project_member():
+    """Reverses an earlier decision on purpose: a recurring task used to
+    auto-add its assignee to the project. The audit explicitly asked for
+    the opposite - only an EXISTING project member should be assignable,
+    full stop, so a recurring task doesn't silently grant project access
+    the way a one-off task assignment does."""
     agency = make_agency("Agency")
     admin = make_user("admin@recurvistest.dev")
     member = make_user("member@recurvistest.dev")
@@ -812,18 +812,23 @@ def test_recurring_task_assignee_gets_automatic_project_access():
     project = make_project(agency, client_co)
     token = login_and_select("admin@recurvistest.dev", agency)
 
-    # The member is NOT on the project team at all yet.
-    member_token = login_and_select("member@recurvistest.dev", agency)
-    r = client.get(f"/projects/{project}/tasks", headers=auth_headers(member_token))
-    assert r.status_code == 403
-
-    client.post("/recurring-tasks", json={
+    # Not on the project yet - rejected.
+    r = client.post("/recurring-tasks", json={
         "project_id": project, "title": "Weekly check-in", "frequency": "weekly", "day_of_week": 0,
         "assignee_user_id": member,
     }, headers=auth_headers(token))
+    assert r.status_code == 400
 
-    # Now they can see the project, with zero manual assignment needed.
-    r = client.get(f"/projects/{project}/tasks", headers=auth_headers(member_token))
+    # Add them to the project team first, same as any deliberate assignment.
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+
+    r = client.post("/recurring-tasks", json={
+        "project_id": project, "title": "Weekly check-in", "frequency": "weekly", "day_of_week": 0,
+        "assignee_user_id": member,
+    }, headers=auth_headers(token))
     assert r.status_code == 200
 
 
@@ -842,6 +847,10 @@ def test_recurring_task_visible_to_its_own_assignee_not_just_admin():
     client_co = make_client_company(agency)
     project = make_project(agency, client_co)
     token = login_and_select("admin@recurvistest2.dev", agency)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
 
     client.post("/recurring-tasks", json={
         "project_id": project, "title": "Monthly report", "frequency": "monthly", "day_of_month": 1,
@@ -866,6 +875,10 @@ def test_create_recurring_task_computes_next_run_at():
     client_co = make_client_company(agency)
     project = make_project(agency, client_co)
     token = login_and_select("admin@recurtest.dev", agency)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=admin))
+    d.commit()
+    d.close()
 
     r = client.post("/recurring-tasks", json={
         "project_id": project, "title": "Weekly check-in", "frequency": "weekly", "day_of_week": 0,
@@ -876,6 +889,72 @@ def test_create_recurring_task_computes_next_run_at():
 
     r = client.get("/recurring-tasks", headers=auth_headers(token))
     assert any(t["title"] == "Weekly check-in" for t in r.json())
+
+
+def test_recurring_task_creates_a_real_task_immediately_visible_on_the_board():
+    """Issues 1 and 4 from the audit: a recurring task should behave
+    exactly like a normal task from the moment it's created - visible on
+    the project board, trackable, updatable - not an invisible schedule
+    that only produces something real once it first fires."""
+    agency = make_agency("Agency")
+    admin = make_user("admin@realtasktest.dev")
+    member = make_user("member@realtasktest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+    token = login_and_select("admin@realtasktest.dev", agency)
+
+    r = client.post("/recurring-tasks", json={
+        "project_id": project, "title": "Weekly sync", "frequency": "weekly", "day_of_week": 0,
+        "assignee_user_id": member,
+    }, headers=auth_headers(token))
+    current_task_id = r.json()["current_task_id"]
+    assert current_task_id
+
+    tasks = client.get(f"/projects/{project}/tasks", headers=auth_headers(token)).json()
+    assert any(t["id"] == current_task_id and t["title"] == "Weekly sync" for t in tasks)
+
+    r = client.patch(f"/tasks/{current_task_id}", json={"status": "in_progress"}, headers=auth_headers(token))
+    assert r.status_code == 200
+
+    r = client.post(f"/tasks/{current_task_id}/time-entries", json={"duration_minutes": 45},
+                     headers=auth_headers(token))
+    assert r.status_code == 200
+
+
+def test_deleting_a_recurring_template_detaches_but_does_not_destroy_the_current_task():
+    agency = make_agency("Agency")
+    admin = make_user("admin@detachtest.dev")
+    member = make_user("member@detachtest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    make_agency_membership(member, agency, role="agency_member")
+    client_co = make_client_company(agency)
+    project = make_project(agency, client_co)
+    d = db()
+    d.add(models.ProjectAssignment(agency_id=agency, project_id=project, user_id=member))
+    d.commit()
+    d.close()
+    token = login_and_select("admin@detachtest.dev", agency)
+
+    r = client.post("/recurring-tasks", json={
+        "project_id": project, "title": "Weekly sync", "frequency": "weekly", "day_of_week": 0,
+        "assignee_user_id": member,
+    }, headers=auth_headers(token))
+    template_id = r.json()["id"]
+    current_task_id = r.json()["current_task_id"]
+
+    client.delete(f"/recurring-tasks/{template_id}", headers=auth_headers(token))
+
+    d = db()
+    task = d.query(models.Task).filter(models.Task.id == current_task_id).first()
+    assert task is not None
+    assert task.recurring_template_id is None
+    d.close()
 
 
 def test_recurring_task_requires_day_of_week_when_weekly():

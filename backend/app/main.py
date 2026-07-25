@@ -110,8 +110,11 @@ def _advance_recurring(template: "models.RecurringTaskTemplate"):
 
 def _run_recurring_tasks():
     """'Every Monday, create a task for the weekly check-in': fires any
-    template whose next_run_at has passed, creates a real Task from it, and
-    advances next_run_at to the following occurrence."""
+    template whose next_run_at has passed, creates the NEXT real Task and
+    repoints current_task_id at it (the previous occurrence's Task is left
+    exactly as it was - whatever status/history it has stays intact, it
+    just stops being "the current one"), and advances next_run_at to the
+    following occurrence."""
     db = SessionLocal()
     try:
         now = datetime.now(timezone.utc)
@@ -125,10 +128,11 @@ def _run_recurring_tasks():
             new_task = models.Task(
                 agency_id=template.agency_id, project_id=template.project_id, title=template.title,
                 description=template.description, priority=template.priority, visibility=template.visibility,
-                assignee_user_id=template.assignee_user_id,
+                assignee_user_id=template.assignee_user_id, recurring_template_id=template.id,
             )
             db.add(new_task)
             db.flush()
+            template.current_task_id = new_task.id
             if template.assignee_user_id:
                 project = db.query(models.Project).get(template.project_id)
                 notify_task_created(db, agency_id=template.agency_id, task=new_task, project=project,

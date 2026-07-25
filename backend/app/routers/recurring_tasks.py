@@ -7,8 +7,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..database import get_db
 from ..deps import require_agency_admin, require_agency_staff, SessionContext
-from ..access import ensure_project_assignment
-from ..notifications import notify_recurring_task_created, notify_recurring_task_deleted
+from ..notifications import notify_recurring_task_created, notify_recurring_task_deleted, notify_task_created
 
 router = APIRouter(tags=["recurring-tasks"])
 
@@ -42,13 +41,6 @@ def _first_run_at(frequency: str, day_of_week: int | None, day_of_month: int | N
 
 @router.get("/recurring-tasks")
 def list_recurring_tasks(session: SessionContext = Depends(require_agency_staff), db: Session = Depends(get_db)):
-    """
-    Admins see every recurring task in the agency (same as before). A
-    regular agency_member only sees the ones actually assigned to them -
-    this used to be admin-only entirely, which was the real complaint: a
-    recurring task had nowhere for the person doing the work to actually
-    see it existed, only a notification each time it fired.
-    """
     q = db.query(models.RecurringTaskTemplate).filter(models.RecurringTaskTemplate.agency_id == session.agency_id)
     if session.role != "agency_admin":
         q = q.filter(models.RecurringTaskTemplate.assignee_user_id == session.user_id)
@@ -56,7 +48,7 @@ def list_recurring_tasks(session: SessionContext = Depends(require_agency_staff)
     return [
         {"id": r.id, "project_id": r.project_id, "title": r.title, "frequency": r.frequency,
          "day_of_week": r.day_of_week, "day_of_month": r.day_of_month, "assignee_user_id": r.assignee_user_id,
-         "next_run_at": r.next_run_at.isoformat()}
+         "next_run_at": r.next_run_at.isoformat(), "current_task_id": r.current_task_id}
         for r in rows
     ]
 
@@ -76,17 +68,16 @@ def create_recurring_task(body: RecurringTaskCreate, session: SessionContext = D
     if not project:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
 
-    assignee = db.query(models.User).get(body.assignee_user_id)
-    if not assignee:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "assignee_user_id must be a real user")
-
-    # Same guarantee task assignment already provides: being the assignee
-    # of a recurring task always grants access to the project it's in -
-    # this was the exact reported bug (assigned to a recurring task in a
-    # project they weren't otherwise on, and manually adding them to the
-    # project afterward still didn't surface the recurring task anywhere).
-    ensure_project_assignment(db, agency_id=session.agency_id, project_id=body.project_id,
-                               user_id=body.assignee_user_id)
+    is_project_member = (
+        db.query(models.ProjectAssignment)
+        .filter(models.ProjectAssignment.project_id == body.project_id,
+                models.ProjectAssignment.user_id == body.assignee_user_id)
+        .first()
+    )
+    if not is_project_member:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                             "assignee_user_id must already be a member of this project - "
+                             "add them to the project team first.")
 
     template = models.RecurringTaskTemplate(
         agency_id=session.agency_id, project_id=body.project_id, title=body.title, description=body.description,
@@ -97,13 +88,25 @@ def create_recurring_task(body: RecurringTaskCreate, session: SessionContext = D
         created_by_user_id=session.user_id,
     )
     db.add(template)
+    db.flush()
+
+    first_task = models.Task(
+        agency_id=session.agency_id, project_id=body.project_id, title=body.title, description=body.description,
+        priority=models.TaskPriority(body.priority), visibility=models.Visibility(body.visibility),
+        assignee_user_id=body.assignee_user_id, recurring_template_id=template.id,
+    )
+    db.add(first_task)
+    db.flush()
+    template.current_task_id = first_task.id
     db.commit()
     db.refresh(template)
 
+    notify_task_created(db, agency_id=session.agency_id, task=first_task, project=project,
+                         actor_user_id=session.user_id)
     notify_recurring_task_created(db, agency_id=session.agency_id, assignee_user_id=body.assignee_user_id,
                                    title=body.title, frequency=body.frequency, actor_user_id=session.user_id)
     db.commit()
-    return {"id": template.id, "next_run_at": template.next_run_at.isoformat()}
+    return {"id": template.id, "next_run_at": template.next_run_at.isoformat(), "current_task_id": first_task.id}
 
 
 @router.delete("/recurring-tasks/{template_id}")
@@ -117,6 +120,11 @@ def delete_recurring_task(template_id: str, session: SessionContext = Depends(re
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Recurring task not found")
 
     title, assignee_user_id = template.title, template.assignee_user_id
+    if template.current_task_id:
+        current_task = db.query(models.Task).get(template.current_task_id)
+        if current_task:
+            current_task.recurring_template_id = None
+
     db.delete(template)
     db.commit()
 

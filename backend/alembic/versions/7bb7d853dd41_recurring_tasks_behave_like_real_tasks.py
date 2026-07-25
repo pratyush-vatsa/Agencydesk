@@ -1,8 +1,8 @@
-"""team chat per-project scoping
+"""recurring tasks behave like real tasks
 
-Revision ID: a6b3f52977ad
+Revision ID: 7bb7d853dd41
 Revises: 
-Create Date: 2026-07-25 06:47:33.440359
+Create Date: 2026-07-25 07:22:42.876902
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'a6b3f52977ad'
+revision: str = '7bb7d853dd41'
 down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -372,27 +372,6 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['template_task_id', 'agency_id'], ['project_template_tasks.id', 'project_template_tasks.agency_id'], ),
     sa.PrimaryKeyConstraint('id')
     )
-    op.create_table('recurring_task_templates',
-    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('project_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('title', sa.String(), nullable=False),
-    sa.Column('description', sa.Text(), nullable=True),
-    sa.Column('priority', sa.Enum('low', 'medium', 'high', 'urgent', name='taskpriority'), nullable=False),
-    sa.Column('visibility', sa.Enum('internal', 'client_visible', name='visibility'), nullable=False),
-    sa.Column('assignee_user_id', sa.UUID(as_uuid=False), nullable=True),
-    sa.Column('frequency', sa.String(), nullable=False),
-    sa.Column('day_of_week', sa.Integer(), nullable=True),
-    sa.Column('day_of_month', sa.Integer(), nullable=True),
-    sa.Column('is_active', sa.Boolean(), nullable=False),
-    sa.Column('next_run_at', sa.DateTime(timezone=True), nullable=False),
-    sa.Column('created_by_user_id', sa.UUID(as_uuid=False), nullable=False),
-    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
-    sa.ForeignKeyConstraint(['assignee_user_id'], ['users.id'], ),
-    sa.ForeignKeyConstraint(['created_by_user_id'], ['users.id'], ),
-    sa.ForeignKeyConstraint(['project_id', 'agency_id'], ['projects.id', 'projects.agency_id'], ),
-    sa.PrimaryKeyConstraint('id')
-    )
     op.create_table('tasks',
     sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
     sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
@@ -408,6 +387,7 @@ def upgrade() -> None:
     sa.Column('visibility', sa.Enum('internal', 'client_visible', name='visibility'), nullable=False),
     sa.Column('due_reminder_sent_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('last_deadline_reminder_sent_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('recurring_template_id', sa.UUID(as_uuid=False), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
     sa.ForeignKeyConstraint(['assignee_user_id'], ['users.id'], ),
     sa.ForeignKeyConstraint(['parent_task_id', 'agency_id'], ['tasks.id', 'tasks.agency_id'], ),
@@ -487,6 +467,29 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['client_id', 'agency_id'], ['clients.id', 'clients.agency_id'], ),
     sa.ForeignKeyConstraint(['reviewed_by_user_id'], ['users.id'], ),
     sa.ForeignKeyConstraint(['submission_id', 'agency_id'], ['intake_form_submissions.id', 'intake_form_submissions.agency_id'], ),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_table('recurring_task_templates',
+    sa.Column('id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('agency_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('project_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('title', sa.String(), nullable=False),
+    sa.Column('description', sa.Text(), nullable=True),
+    sa.Column('priority', sa.Enum('low', 'medium', 'high', 'urgent', name='taskpriority'), nullable=False),
+    sa.Column('visibility', sa.Enum('internal', 'client_visible', name='visibility'), nullable=False),
+    sa.Column('assignee_user_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('frequency', sa.String(), nullable=False),
+    sa.Column('day_of_week', sa.Integer(), nullable=True),
+    sa.Column('day_of_month', sa.Integer(), nullable=True),
+    sa.Column('is_active', sa.Boolean(), nullable=False),
+    sa.Column('next_run_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('current_task_id', sa.UUID(as_uuid=False), nullable=True),
+    sa.Column('created_by_user_id', sa.UUID(as_uuid=False), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+    sa.ForeignKeyConstraint(['assignee_user_id'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['created_by_user_id'], ['users.id'], ),
+    sa.ForeignKeyConstraint(['current_task_id'], ['tasks.id'], ),
+    sa.ForeignKeyConstraint(['project_id', 'agency_id'], ['projects.id', 'projects.agency_id'], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('task_dependencies',
@@ -586,13 +589,13 @@ def downgrade() -> None:
     op.drop_table('team_message_reactions')
     op.drop_table('team_message_polls')
     op.drop_table('task_dependencies')
+    op.drop_table('recurring_task_templates')
     op.drop_table('project_requests')
     op.drop_table('intake_submission_files')
     op.drop_table('file_attachments')
     op.drop_table('comments')
     op.drop_table('team_messages')
     op.drop_table('tasks')
-    op.drop_table('recurring_task_templates')
     op.drop_table('project_template_task_dependencies')
     op.drop_table('project_standups')
     op.drop_table('project_assignments')

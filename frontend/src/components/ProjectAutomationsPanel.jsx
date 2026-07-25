@@ -126,11 +126,16 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
             </div>
             <div style={{ display: "flex", gap: 8 }}>
               <select required value={rAssignee} onChange={(e) => setRAssignee(e.target.value)} style={{ flex: 1 }}>
-                <option value="">Assign to... (required)</option>
-                {members.filter((m) => m.status === "active" || m.status === "standby").map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
+                <option value="">Assign to a project member... (required)</option>
+                {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.name}</option>)}
               </select>
               <button className="btn secondary"><Plus size={13} /> Add</button>
             </div>
+            {members.length === 0 && (
+              <p className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>
+                Nobody's on this project's team yet - add someone via the "Team" panel first.
+              </p>
+            )}
           </form>
         )}
 
