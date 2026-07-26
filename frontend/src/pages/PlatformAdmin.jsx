@@ -176,7 +176,7 @@ export default function PlatformAdmin() {
                   {detail && (
                     <>
                       <div className="section-title" style={{ marginTop: 0 }}>Agency details</div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 18, fontSize: 12.5 }}>
+                      <div className="responsive-grid-3" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 18, fontSize: 12.5 }}>
                         <div><span className="muted">Domain</span><br />{detail.email_domain || "—"}</div>
                         <div><span className="muted">Industry</span><br />{detail.industry || "—"}</div>
                         <div><span className="muted">Company size</span><br />{detail.company_size || "—"}</div>
@@ -185,7 +185,7 @@ export default function PlatformAdmin() {
                         <div><span className="muted">Created</span><br />{new Date(detail.created_at).toLocaleDateString()}</div>
                       </div>
 
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 20 }}>
+                      <div className="responsive-grid-3" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 20 }}>
                         <div>
                           <div className="section-title" style={{ marginTop: 0 }}>Staff</div>
                           {detail.members.map((m) => (

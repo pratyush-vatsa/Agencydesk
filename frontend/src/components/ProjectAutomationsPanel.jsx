@@ -109,7 +109,7 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
         {recurring?.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>None yet.</p>}
         {isAdmin && (
           <form onSubmit={createRecurring} style={{ marginBottom: 24 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
+            <div className="responsive-grid-3" style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
               <input required placeholder="Task title (e.g. Weekly check-in)" value={rTitle} onChange={(e) => setRTitle(e.target.value)} />
               <select value={rFrequency} onChange={(e) => setRFrequency(e.target.value)}>
                 <option value="weekly">Weekly</option>
@@ -154,7 +154,7 @@ export default function ProjectAutomationsPanel({ projectId, members = [], onClo
         ))}
         {standups?.length === 0 && <p className="muted" style={{ fontSize: 12.5 }}>None yet - everyone on this project will be notified at the scheduled time.</p>}
         <form onSubmit={createStandup}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
+          <div className="responsive-grid-3" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 8 }}>
             <select value={sFrequency} onChange={(e) => setSFrequency(e.target.value)}>
               <option value="daily">Daily</option>
               <option value="weekly">Weekly</option>

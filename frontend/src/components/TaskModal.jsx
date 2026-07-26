@@ -261,7 +261,7 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
             {canWriteFully && (
               <>
                 <div className="section-title">Details</div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+                <div className="responsive-grid-3" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
                   <div className="field">
                     <label>Priority</label>
                     <select value={task.priority} onChange={(e) => updateField("priority", e.target.value)}>
@@ -280,7 +280,7 @@ export default function TaskModal({ taskId, members = [], projectTasks = [], onC
                     <input type="date" value={task.due_date || ""} onChange={(e) => updateField("due_date", e.target.value)} />
                   </div>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   <div className="field">
                     <label>Assignee</label>
                     <select value={task.assignee_user_id || ""} onChange={(e) => updateField("assignee_user_id", e.target.value)}>

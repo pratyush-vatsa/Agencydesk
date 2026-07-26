@@ -201,7 +201,7 @@ export default function SecuritySettings() {
       {myMembership && (myMembership.employee_id || myMembership.department || myMembership.job_title || myMembership.phone) && (
         <div className="card" style={{ maxWidth: 480, marginTop: 20 }}>
           <div style={{ fontWeight: 600, marginBottom: 10 }}>Your employee record</div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 13 }}>
+          <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 13 }}>
             {myMembership.employee_id && <div><span className="muted">Employee ID</span><br />{myMembership.employee_id}</div>}
             {myMembership.job_title && <div><span className="muted">Job title</span><br />{myMembership.job_title}</div>}
             {myMembership.department && <div><span className="muted">Department</span><br />{myMembership.department}</div>}

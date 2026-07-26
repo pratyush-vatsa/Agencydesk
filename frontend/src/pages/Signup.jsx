@@ -72,7 +72,7 @@ export default function Signup() {
                 <input value={form.job_title} onChange={(e) => setForm({ ...form, job_title: e.target.value })}
                        placeholder="e.g. Founder, Creative Director" />
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div className="field">
                   <label>Industry (optional)</label>
                   <input value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} placeholder="e.g. Marketing" />
@@ -88,7 +88,7 @@ export default function Signup() {
                   </select>
                 </div>
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div className="field">
                   <label>Website (optional)</label>
                   <input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="https://" />

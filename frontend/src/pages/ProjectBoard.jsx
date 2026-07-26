@@ -219,7 +219,7 @@ export default function ProjectBoard() {
           <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
             Both dates are visible to the client. Changing the due date notifies everyone with access to this project.
           </p>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field">
               <label>Start date</label>
               <input type="date" value={dateForm.start_date} onChange={(e) => setDateForm({ ...dateForm, start_date: e.target.value })} />
@@ -283,7 +283,7 @@ export default function ProjectBoard() {
             <label>Title</label>
             <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+          <div className="responsive-grid-3" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
             <div className="field">
               <label>Priority</label>
               <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
@@ -302,7 +302,7 @@ export default function ProjectBoard() {
               <input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field">
               <label>Visibility</label>
               <select value={form.visibility} onChange={(e) => setForm({ ...form, visibility: e.target.value })}>

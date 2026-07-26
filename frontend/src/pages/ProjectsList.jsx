@@ -143,7 +143,7 @@ export default function ProjectsList() {
               )}
             </div>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field">
               <label>Start date</label>
               <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />

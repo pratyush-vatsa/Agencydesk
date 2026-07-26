@@ -38,7 +38,7 @@ export default function AccountDetails() {
         <div style={{ display: "grid", gap: 16, maxWidth: 640 }}>
           <div className="card">
             <div className="section-title" style={{ marginTop: 0 }}><User size={13} style={{ verticalAlign: -2 }} /> You</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+            <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
               <Field label="Name" value={details.name} />
               <Field label="Email" value={details.email} />
               <Field label="Role" value={details.role.replace("_", " ")} />
@@ -48,7 +48,7 @@ export default function AccountDetails() {
           {details.agency && (
             <div className="card">
               <div className="section-title" style={{ marginTop: 0 }}>Your agency</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+              <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
                 <Field label="Agency name" value={details.agency.name} />
                 <Field label="Email domain" value={details.agency.email_domain} />
                 <Field label="Industry" value={details.agency.industry} />
@@ -65,7 +65,7 @@ export default function AccountDetails() {
           {details.employee_record && (
             <div className="card">
               <div className="section-title" style={{ marginTop: 0 }}>Your employee record</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+              <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
                 <Field label="Employee ID" value={details.employee_record.employee_id} />
                 <Field label="Department" value={details.employee_record.department} />
                 <Field label="Job title" value={details.employee_record.job_title} />
@@ -83,14 +83,14 @@ export default function AccountDetails() {
             <>
               <div className="card">
                 <div className="section-title" style={{ marginTop: 0 }}>Your details</div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
                   <Field label="Your role" value={details.client_contact.job_title} />
                   <Field label="Phone" value={details.client_contact.phone} />
                 </div>
               </div>
               <div className="card">
                 <div className="section-title" style={{ marginTop: 0 }}>Your company</div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+                <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
                   <Field label="Company name" value={details.company.name} />
                   <Field label="Website" value={details.company.website} />
                 </div>

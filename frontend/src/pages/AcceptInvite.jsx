@@ -114,7 +114,7 @@ export default function AcceptInvite() {
                   : "If you're joining as agency staff, a couple of optional details for your team's records " +
                     "(your employee ID and department will be assigned by your admin after your first login):"}
               </p>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div className="field">
                   <label>{isClientInvite ? "Your role at your company (optional)" : "Job title (optional)"}</label>
                   <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)}
