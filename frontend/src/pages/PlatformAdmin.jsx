@@ -111,7 +111,7 @@ export default function PlatformAdmin() {
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--paper)" }}>
-      <div style={{ background: "var(--ink)", padding: "18px 40px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div style={{ background: "var(--bg-elevated)", borderBottom: "1px solid var(--line)", padding: "18px 40px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#fff" }}>
           <Logo size={22} />
           <span style={{ fontFamily: "var(--font-display)", fontWeight: 700 }}>AgencyDesk</span>
@@ -211,10 +211,10 @@ export default function PlatformAdmin() {
                       {detail.billing_history.length > 0 && (
                         <>
                           <div className="section-title">Billing history</div>
-                          <table style={{ width: "100%", fontSize: 12, marginBottom: 14 }}>
+                          <table className="data-table" style={{ marginBottom: 14 }}>
                             <thead>
-                              <tr className="muted" style={{ textAlign: "left" }}>
-                                <th style={{ paddingBottom: 4 }}>Payment ID</th>
+                              <tr>
+                                <th>Payment ID</th>
                                 <th>Plan</th>
                                 <th>Amount</th>
                                 <th>Date</th>
@@ -223,7 +223,7 @@ export default function PlatformAdmin() {
                             <tbody>
                               {detail.billing_history.map((b) => (
                                 <tr key={b.payment_id}>
-                                  <td style={{ padding: "3px 0" }}>{b.payment_id}</td>
+                                  <td>{b.payment_id}</td>
                                   <td>{b.plan}</td>
                                   <td>${(b.amount_cents / 100).toFixed(2)}</td>
                                   <td>{new Date(b.paid_at).toLocaleDateString()}</td>

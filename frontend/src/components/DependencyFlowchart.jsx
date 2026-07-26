@@ -3,11 +3,14 @@ import { X } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 
+// Matches the exact same status colors used everywhere else in the app
+// (the kanban board's status pills) - the same task status should never
+// look different depending on which view you're looking at it from.
 const STATUS_COLORS = {
-  todo: "#94a3b8",
-  in_progress: "#3b82f6",
-  in_review: "#f59e0b",
-  done: "#22c55e",
+  todo: "var(--slate)",
+  in_progress: "var(--gold)",
+  in_review: "var(--accent-hover)",
+  done: "var(--teal)",
 };
 
 const BOX_W = 180;
@@ -101,14 +104,14 @@ export default function DependencyFlowchart({ projectId, onClose }) {
         {graph && graph.tasks.length === 0 && <p className="muted">No tasks in this project yet.</p>}
 
         {graph && layout && graph.tasks.length > 0 && (
-          <div style={{ overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, background: "#fafafa" }}>
+          <div style={{ overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, background: "var(--bg-elevated)" }}>
             <svg width={layout.width} height={layout.height}>
               <defs>
                 <marker id="arrowhead" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-                  <path d="M0,0 L8,4 L0,8 Z" fill="#94a3b8" />
+                  <path d="M0,0 L8,4 L0,8 Z" fill="var(--ink-soft)" />
                 </marker>
                 <marker id="subtask-arrowhead" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-                  <path d="M0,0 L8,4 L0,8 Z" fill="#c4b5fd" />
+                  <path d="M0,0 L8,4 L0,8 Z" fill="var(--accent-hover)" />
                 </marker>
               </defs>
 
@@ -122,7 +125,7 @@ export default function DependencyFlowchart({ projectId, onClose }) {
                 return (
                   <path key={`dep-${i}`}
                         d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
-                        fill="none" stroke="#94a3b8" strokeWidth="1.5" markerEnd="url(#arrowhead)" />
+                        fill="none" stroke="var(--ink-soft)" strokeWidth="1.5" markerEnd="url(#arrowhead)" />
                 );
               })}
 
@@ -136,7 +139,7 @@ export default function DependencyFlowchart({ projectId, onClose }) {
                 return (
                   <path key={`subtask-${t.id}`}
                         d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
-                        fill="none" stroke="#c4b5fd" strokeWidth="2" strokeDasharray="4 3"
+                        fill="none" stroke="var(--accent-hover)" strokeWidth="2" strokeDasharray="4 3"
                         markerEnd="url(#subtask-arrowhead)" />
                 );
               })}
@@ -146,13 +149,13 @@ export default function DependencyFlowchart({ projectId, onClose }) {
                 if (!pos) return null;
                 return (
                   <g key={t.id} transform={`translate(${pos.x}, ${pos.y})`}>
-                    <rect width={BOX_W} height={BOX_H} rx="8" fill="#fff"
-                          stroke={STATUS_COLORS[t.status] || "#94a3b8"} strokeWidth="2" />
-                    <rect width="6" height={BOX_H} rx="3" fill={STATUS_COLORS[t.status] || "#94a3b8"} />
-                    <text x="16" y="22" fontSize="12.5" fontWeight="600" fill="#1e293b">
+                    <rect width={BOX_W} height={BOX_H} rx="8" fill="var(--surface-2)"
+                          stroke={STATUS_COLORS[t.status] || "var(--slate)"} strokeWidth="2" />
+                    <rect width="6" height={BOX_H} rx="3" fill={STATUS_COLORS[t.status] || "var(--slate)"} />
+                    <text x="16" y="22" fontSize="12.5" fontWeight="600" fill="var(--ink)">
                       {t.title.length > 22 ? t.title.slice(0, 21) + "…" : t.title}
                     </text>
-                    <text x="16" y="40" fontSize="10.5" fill="#64748b">
+                    <text x="16" y="40" fontSize="10.5" fill="var(--ink-soft)">
                       {t.status.replace("_", " ")}{t.due_date ? ` · due ${t.due_date}` : ""}
                     </text>
                   </g>

@@ -183,8 +183,8 @@ export default function TeamChat() {
                     </span>
                   </div>
                   {pickerFor === m.id && (
-                    <div style={{ display: "flex", gap: 4, marginTop: 4, background: "#fff", border: "1px solid var(--line)",
-                                  borderRadius: 8, padding: 4, position: "absolute", zIndex: 5 }}>
+                    <div style={{ display: "flex", gap: 4, marginTop: 4, background: "var(--surface-2)", border: "1px solid var(--line-strong)",
+                                  borderRadius: 8, padding: 4, position: "absolute", zIndex: 5, boxShadow: "var(--shadow-md)" }}>
                       {QUICK_EMOJI.map((e) => (
                         <span key={e} onClick={() => react(m.id, e)} style={{ cursor: "pointer", fontSize: 15 }}>{e}</span>
                       ))}
