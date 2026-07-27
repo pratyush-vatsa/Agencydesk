@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Trash2, X, GitBranch } from "lucide-react";
+import { Plus, Trash2, X, GitBranch, ArrowUpRight } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Shell from "../components/Shell";
@@ -168,11 +168,14 @@ export default function Templates() {
 
       {templates === null && <p className="muted"><span className="spinner"></span>Loading...</p>}
       <div style={{ display: "grid", gap: 12 }}>
-        {templates?.map((t) => (
-          <div key={t.id} className="card">
+        {templates?.map((t, i) => (
+          <div key={t.id} className={`card template-card tint-${i % 3}`}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div style={{ cursor: "pointer" }} onClick={() => navigate(`/projects?template=${t.id}`)}>
-                <div style={{ fontWeight: 600, textDecoration: "underline" }}>{t.name}</div>
+              <div style={{ cursor: "pointer", flex: 1 }} onClick={() => navigate(`/projects?template=${t.id}`)}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ fontWeight: 700, fontSize: 14.5 }}>{t.name}</span>
+                  <ArrowUpRight size={15} className="template-card-arrow" />
+                </div>
                 <p className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>{t.task_count} tasks{t.description ? ` · ${t.description}` : ""} · click to start a project from this</p>
               </div>
               <button className="btn secondary" onClick={() => remove(t.id)}><Trash2 size={13} /></button>

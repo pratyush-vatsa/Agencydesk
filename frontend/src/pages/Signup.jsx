@@ -121,6 +121,7 @@ export default function Signup() {
               <button className="btn" style={{ width: "100%", justifyContent: "center" }} disabled={busy}>
                 {busy ? "Creating your agency..." : "Create agency"}
               </button>
+              <p className="cta-caption">Free to start &middot; no credit card required</p>
             </form>
           </div>
         </div>

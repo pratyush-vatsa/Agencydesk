@@ -9,14 +9,21 @@ const FEATURES = [
 ];
 
 export default function AuthBrandPanel({ heading, sub }) {
+  const words = heading.trim().split(" ");
+  const lastWord = words.pop();
+  const restOfHeading = words.join(" ");
+
   return (
     <div className="auth-brand-panel">
       <div className="decor-shape decor-1" />
       <div className="decor-shape decor-2" />
       <div className="decor-shape decor-3" />
+      <div className="brand-beams" aria-hidden="true">
+        <span /><span /><span /><span /><span />
+      </div>
       <div className="brand-top">
         <div className="wordmark"><Logo size={26} /> AgencyDesk</div>
-        <h1>{heading}</h1>
+        <h1>{restOfHeading}{restOfHeading && " "}<span className="headline-accent">{lastWord}</span></h1>
         <p className="tagline">{sub}</p>
       </div>
       <div className="auth-feature-list">
