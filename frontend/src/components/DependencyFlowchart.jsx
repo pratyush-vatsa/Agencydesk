@@ -174,7 +174,7 @@ export default function DependencyFlowchart({ projectId, onClose }) {
           ))}
         </div>
         <p className="muted" style={{ fontSize: 11.5, marginTop: 8 }}>
-          Solid arrows point from a task to whatever depends on it. Dashed purple lines connect a subtask
+          Solid arrows point from a task to whatever depends on it. Dashed green lines connect a subtask
           to its parent task (and a subtask's own subtask nests one column further right again).
         </p>
       </div>
