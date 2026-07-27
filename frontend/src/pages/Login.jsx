@@ -150,18 +150,20 @@ export default function Login() {
                 New agency? <Link to="/signup" style={{ color: "var(--teal)", fontWeight: 600 }}>Create one</Link>
               </p>
 
-              <div className="seed-hint">
-                <div className="seed-hint-title">Seeded logins</div>
-                <p className="muted" style={{ fontSize: 12, marginTop: -6, marginBottom: 8, textTransform: "none" }}>
-                  Password for all of them: <code>password123</code>
-                </p>
-                <ul>
-                  <li><code>admin@pixelco.dev</code> — agency admin</li>
-                  <li><code>dev@pixelco.dev</code> — agency member</li>
-                  <li><code>admin@northwind.dev</code> — a different agency</li>
-                  <li><code>jordan@sharedcontact.dev</code> — client contact in both agencies</li>
-                </ul>
-              </div>
+              {import.meta.env.DEV && (
+                <div className="seed-hint">
+                  <div className="seed-hint-title">Seeded logins (local dev only - never shown in a production build)</div>
+                  <p className="muted" style={{ fontSize: 12, marginTop: -6, marginBottom: 8, textTransform: "none" }}>
+                    Password for all of them: <code>password123</code>
+                  </p>
+                  <ul>
+                    <li><code>admin@pixelco.dev</code> — agency admin</li>
+                    <li><code>dev@pixelco.dev</code> — agency member</li>
+                    <li><code>admin@northwind.dev</code> — a different agency</li>
+                    <li><code>jordan@sharedcontact.dev</code> — client contact in both agencies</li>
+                  </ul>
+                </div>
+              )}
             </form>
           )}
 
