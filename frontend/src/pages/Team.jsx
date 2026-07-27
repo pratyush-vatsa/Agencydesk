@@ -98,7 +98,7 @@ export default function Team() {
               )}
               {m.status === "active" && m.user_id !== session.user_id && (
                 editingEmployeeId === m.user_id ? (
-                  <form onSubmit={(e) => saveEmployeeRecord(e, m.user_id)} style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                  <form onSubmit={(e) => saveEmployeeRecord(e, m.user_id)} style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
                     <input placeholder="EMP-042" value={employeeIdInput} onChange={(e) => setEmployeeIdInput(e.target.value)}
                            style={{ width: 90, border: "1px solid var(--line)", borderRadius: 6, padding: "3px 6px", fontSize: 11.5 }} />
                     <input placeholder="Department" value={departmentInput} onChange={(e) => setDepartmentInput(e.target.value)}

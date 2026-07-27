@@ -101,7 +101,7 @@ export default function DirectMessages() {
       </div>
       {error && <div className="error-banner">{error}</div>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "260px 1fr", gap: 16 }}>
+      <div className="dm-layout" style={{ display: "grid", gridTemplateColumns: "260px 1fr", gap: 16 }}>
         <div className="card" style={{ padding: 0, maxHeight: 560, overflow: "auto" }}>
           <div style={{ padding: 12, borderBottom: "1px solid var(--line)" }}>
             <select value="" onChange={(e) => e.target.value && setActiveUserId(e.target.value)}

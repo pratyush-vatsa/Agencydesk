@@ -193,7 +193,7 @@ export default function ProjectBoard() {
             </button>
           )}
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, rowGap: 8 }}>
           {isStaff && <button className="btn secondary" onClick={() => setShowTeam((s) => !s)}><Users size={15} /> Team</button>}
           {isStaff && <button className="btn secondary" onClick={() => setShowMessageClient(true)}><MessageSquare size={15} /> Message client</button>}
           {isStaff && <button className="btn secondary" onClick={() => setShowFlowchart(true)}><GitBranch size={15} /> Flowchart</button>}

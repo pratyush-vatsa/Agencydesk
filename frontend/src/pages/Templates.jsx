@@ -122,7 +122,7 @@ export default function Templates() {
           </p>
           {tasks.map((t, i) => (
             <div key={i} className="card" style={{ marginBottom: 10, background: "var(--slate-wash)" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 90px 90px 32px", gap: 8, alignItems: "center", marginBottom: i > 0 ? 8 : 0 }}>
+              <div className="responsive-grid-6col" style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 90px 90px 32px", gap: 8, alignItems: "center", marginBottom: i > 0 ? 8 : 0 }}>
                 <input placeholder="Task title" value={t.title} onChange={(e) => updateTask(i, "title", e.target.value)} />
                 <select value={t.visibility} onChange={(e) => updateTask(i, "visibility", e.target.value)}>
                   <option value="internal">Internal</option>

@@ -246,7 +246,7 @@ export default function PlatformAdmin() {
                           <button className="btn secondary" onClick={() => setDetailId(null)}>Close</button>
                         </div>
                       ) : (
-                        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
                           <select value={planForm.plan} onChange={(e) => setPlanForm({ ...planForm, plan: e.target.value })}>
                             <option value="free">free</option>
                             <option value="pro">pro</option>

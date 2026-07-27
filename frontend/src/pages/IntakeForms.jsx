@@ -167,7 +167,7 @@ export default function IntakeForms() {
                     <input placeholder="Question label" required value={f.label}
                       onChange={(e) => updateField(i, { label: e.target.value })} />
                   </div>
-                  <div style={{ display: "flex", gap: 10 }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
                     <select value={f.type} onChange={(e) => updateField(i, { type: e.target.value })}>
                       {FIELD_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                     </select>
