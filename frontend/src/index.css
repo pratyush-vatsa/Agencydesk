@@ -100,7 +100,13 @@ html, body, #root { height: 100%; }
 
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(circle at 8% 0%, rgba(14, 124, 90, 0.07), transparent 32%),
+    radial-gradient(circle at 100% 18%, rgba(201, 139, 50, 0.05), transparent 30%),
+    radial-gradient(circle at 30% 100%, rgba(14, 124, 90, 0.05), transparent 40%),
+    radial-gradient(rgba(22, 32, 27, 0.05) 1px, transparent 1px) 0 0/22px 22px,
+    var(--bg);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-body);
   font-size: 14.5px;
@@ -130,7 +136,9 @@ input, select, textarea { font-family: var(--font-body); font-size: 14px; color:
 .sidebar {
   width: 258px;
   flex-shrink: 0;
-  background: var(--bg-elevated);
+  background:
+    radial-gradient(circle at 20% 0%, rgba(14, 124, 90, 0.05), transparent 45%),
+    var(--bg-elevated);
   border-right: 1px solid var(--line);
   color: var(--ink);
   padding: 24px 16px;
@@ -239,7 +247,22 @@ input, select, textarea { font-family: var(--font-body); font-size: 14px; color:
   padding: 40px 48px 60px;
   max-width: 1180px;
   animation: fadeSlideUp 0.35s var(--ease);
+  position: relative;
 }
+.main::before {
+  content: "";
+  position: absolute;
+  top: -40px;
+  left: 0;
+  right: 0;
+  height: 260px;
+  background:
+    radial-gradient(circle at 12% 0%, rgba(14, 124, 90, 0.06), transparent 55%),
+    radial-gradient(circle at 88% 10%, rgba(201, 139, 50, 0.045), transparent 50%);
+  pointer-events: none;
+  z-index: 0;
+}
+.main > * { position: relative; z-index: 1; }
 
 .back-link {
   display: inline-flex;
@@ -533,8 +556,10 @@ input:focus, select:focus, textarea:focus {
   flex: 1;
   min-width: 0;
   background:
-    radial-gradient(circle at 15% 15%, rgba(14, 124, 90, 0.14), transparent 45%),
-    radial-gradient(circle at 85% 85%, rgba(14, 124, 90, 0.08), transparent 50%),
+    radial-gradient(circle at 15% 10%, rgba(14, 124, 90, 0.16), transparent 42%),
+    radial-gradient(circle at 90% 30%, rgba(201, 139, 50, 0.10), transparent 40%),
+    radial-gradient(circle at 30% 95%, rgba(14, 124, 90, 0.10), transparent 45%),
+    radial-gradient(rgba(22, 32, 27, 0.05) 1px, transparent 1px) 0 0/24px 24px,
     var(--bg-elevated);
   color: var(--ink);
   padding: 44px;
@@ -550,10 +575,17 @@ input:focus, select:focus, textarea:focus {
   border-radius: 50%;
   opacity: 0.5;
   background: var(--accent);
-  filter: blur(2px);
+  filter: blur(48px);
+  animation: floatSlow 9s var(--ease) infinite;
 }
-.auth-brand-panel .decor-1 { width: 320px; height: 320px; top: -140px; right: -110px; opacity: 0.18; }
-.auth-brand-panel .decor-2 { width: 220px; height: 220px; bottom: -90px; left: -70px; background: var(--accent-hover); opacity: 0.12; }
+.auth-brand-panel .decor-1 { width: 320px; height: 320px; top: -140px; right: -110px; opacity: 0.16; background: var(--amber); animation-delay: 0s; }
+.auth-brand-panel .decor-2 { width: 220px; height: 220px; bottom: -90px; left: -70px; background: var(--accent-hover); opacity: 0.14; animation-delay: 2.5s; }
+.auth-brand-panel .decor-3 { width: 140px; height: 140px; top: 45%; left: 55%; background: var(--accent); opacity: 0.08; animation-delay: 5s; }
+
+@keyframes floatSlow {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(-14px, 16px); }
+}
 
 .auth-brand-panel .brand-top { position: relative; z-index: 1; }
 .auth-brand-panel .brand-top .wordmark { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-size: 20px; font-weight: 700; }

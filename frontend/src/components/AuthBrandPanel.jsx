@@ -13,6 +13,7 @@ export default function AuthBrandPanel({ heading, sub }) {
     <div className="auth-brand-panel">
       <div className="decor-shape decor-1" />
       <div className="decor-shape decor-2" />
+      <div className="decor-shape decor-3" />
       <div className="brand-top">
         <div className="wordmark"><Logo size={26} /> AgencyDesk</div>
         <h1>{heading}</h1>
