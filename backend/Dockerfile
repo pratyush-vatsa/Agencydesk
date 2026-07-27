@@ -19,7 +19,11 @@ ENV FILE_STORAGE_ROOT=/app/uploads
 
 EXPOSE 8000
 
-# Run migrations, then start the real server. `--workers` gives a small
-# amount of real concurrency; bump it up if the VM has more CPU to spare.
+# Run migrations, then start the real server. Deliberately 1 worker -
+# this is tuned for a memory-constrained shared VM (e.g. a GCP e2-micro
+# Always Free instance, 1 vCPU / 1GB RAM, likely already running other
+# things) where a second worker would just compete for the same single
+# core and double the memory footprint for no real benefit. Bump this up
+# if you're deploying to a machine with real headroom to spare.
 CMD alembic upgrade head && \
-    uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+    uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1

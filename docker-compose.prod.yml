@@ -2,6 +2,16 @@ services:
   db:
     image: postgres:16
     restart: always
+    # Tuned down for a shared, memory-constrained VM (e.g. a GCP e2-micro
+    # Always Free instance, 1GB RAM total, likely running other things
+    # too) - Postgres's defaults assume it has the whole machine to
+    # itself, which isn't true here.
+    command: >
+      postgres
+      -c shared_buffers=64MB
+      -c max_connections=30
+      -c effective_cache_size=192MB
+    mem_limit: 220m
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -20,6 +30,7 @@ services:
   backend:
     build: ./backend
     restart: always
+    mem_limit: 280m
     depends_on:
       db:
         condition: service_healthy
