@@ -53,7 +53,7 @@ uvicorn app.main:app --reload --port 8000
 
 Leave this terminal running. You should see:
 ```
-Login accounts (password: password123):
+Login accounts (password: printed above this line, freshly generated each run):
   Pixel & Co     admin  -> admin@pixelco.dev
   Pixel & Co     member -> dev@pixelco.dev
   Northwind      admin  -> admin@northwind.dev
@@ -90,7 +90,7 @@ It'll print a URL, typically `http://localhost:5173` — open that in your brows
 
 ## Part 5: Log in and look around
 
-Use any of these (password is `password123` for all of them):
+Use any of these (password is whatever `python seed.py` printed in your terminal - a fresh one is generated every time you run it):
 
 | Email | What you'll see |
 |---|---|

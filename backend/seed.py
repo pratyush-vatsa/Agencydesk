@@ -12,10 +12,15 @@ Creates:
     pending approval, and time entries.
 
 Run with: python seed.py   (after `alembic upgrade head`)
-All seeded users share the password: password123
+All seeded users share one password, printed at the end of this script's
+output. Set SEED_PASSWORD in your own environment if you want a fixed,
+memorable one for repeated local testing - otherwise a fresh random one
+is generated every time you run this, specifically so no real credential
+ever sits in this file or in git history.
 """
 from datetime import date, timedelta, datetime, timezone
 import os
+import secrets
 import uuid
 
 from app.database import SessionLocal, engine
@@ -23,7 +28,7 @@ from app import models
 from app.auth import hash_password
 from app.default_templates import seed_default_templates
 
-PASSWORD = "password123"
+PASSWORD = os.environ.get("SEED_PASSWORD") or secrets.token_urlsafe(12)
 
 STORAGE_ROOT = os.path.join(os.path.dirname(__file__), "uploads")
 
@@ -180,7 +185,12 @@ db.commit()
 
 print("Seeded successfully.")
 print(f"""
-Login accounts (password: {PASSWORD}):
+================================================================
+  PASSWORD FOR ALL SEEDED ACCOUNTS BELOW: {PASSWORD}
+  (freshly generated this run - set SEED_PASSWORD to fix it)
+================================================================
+
+Login accounts:
   Pixel & Co     admin  -> admin@pixelco.dev
   Pixel & Co     member -> dev@pixelco.dev
   Northwind      admin  -> admin@northwind.dev

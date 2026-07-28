@@ -72,8 +72,9 @@ Google Calendar sync. Skip all of that entirely for now if you just want to
 run and explore the app; every one of those sections is clearly optional
 and can be added later without redoing anything above.
 
-Seed script prints the accounts it creates. Everyone's password is
-`password123`. The interesting ones:
+Seed script prints the accounts it creates, along with a freshly generated
+password each time you run it (set `SEED_PASSWORD` in your own environment
+if you want a fixed one for repeated testing). The interesting ones:
 
 | Email | What it is |
 |---|---|
@@ -173,7 +174,7 @@ real email arrive.
 
 ### Option 1: Paste the link directly (no setup needed)
 
-1. Sign in as an admin (`admin@pixelco.dev` / `password123`) and go to
+1. Sign in as an admin (`admin@pixelco.dev`, password from your `seed.py` output) and go to
    **Clients & invites**.
 2. Send an invite to any email address you like - it doesn't need to be
    real, since nothing gets sent unless SMTP is configured (see Option 2).
@@ -268,7 +269,7 @@ These need no setup at all beyond what you already did above:
 
 ### Platform admin (the "you, the SaaS operator" view)
 
-Sign in as `operator@agencydesk.dev` / `password123` - since it has no
+Sign in as `operator@agencydesk.dev` (password from your `seed.py` output) - since it has no
 agency of its own, you land straight in the platform dashboard: every
 agency's plan/seats/clients/projects, suspend/unsuspend (a suspended
 agency's users immediately lose the ability to select that context),

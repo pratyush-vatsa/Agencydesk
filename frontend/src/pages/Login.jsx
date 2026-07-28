@@ -154,7 +154,8 @@ export default function Login() {
                 <div className="seed-hint">
                   <div className="seed-hint-title">Seeded logins (local dev only - never shown in a production build)</div>
                   <p className="muted" style={{ fontSize: 12, marginTop: -6, marginBottom: 8, textTransform: "none" }}>
-                    Password for all of them: <code>password123</code>
+                    Password for all of them: whatever `python seed.py` printed in your terminal (a fresh
+                    random one is generated every time you run it - set SEED_PASSWORD yourself if you want a fixed one).
                   </p>
                   <ul>
                     <li><code>admin@pixelco.dev</code> — agency admin</li>
