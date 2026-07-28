@@ -13,6 +13,7 @@ from ..billing_service import (
     create_checkout_session, create_billing_portal_session, construct_webhook_event,
     is_billing_configured, PLAN_SEAT_LIMITS,
 )
+from ..email_service import send_payment_notification_to_superadmins
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 
@@ -106,10 +107,19 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             agency.stripe_customer_id = data.get("customer")
             agency.stripe_subscription_id = data.get("subscription")
             agency.subscription_status = "active"
-            _create_receipt(db, agency_id=agency.id, description=f"Upgrade to {plan.title()}", plan=plan,
-                             amount_cents=data.get("amount_total") or PLAN_DISPLAY_PRICES_CENTS.get(plan, 0),
-                             source="webhook")
+            receipt = _create_receipt(db, agency_id=agency.id, description=f"Upgrade to {plan.title()}", plan=plan,
+                                       amount_cents=data.get("amount_total") or PLAN_DISPLAY_PRICES_CENTS.get(plan, 0),
+                                       source="webhook")
             db.commit()
+
+            superadmin_emails = [
+                r[0] for r in db.query(models.User.email).filter(models.User.is_superadmin.is_(True)).all()
+            ]
+            if superadmin_emails:
+                send_payment_notification_to_superadmins(
+                    to_emails=superadmin_emails, agency_name=agency.name, plan=plan,
+                    amount_cents=receipt.amount_cents, receipt_number=receipt.receipt_number,
+                )
 
     elif event_type in ("customer.subscription.updated", "customer.subscription.deleted"):
         sub_id = data.get("id")

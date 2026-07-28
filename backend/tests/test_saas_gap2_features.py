@@ -328,6 +328,49 @@ def test_non_admin_cannot_change_branding():
     assert r.status_code == 403
 
 
+def test_stripe_webhook_checkout_completed_notifies_superadmins():
+    """The exact reported gap: a real Stripe payment updated the agency's
+    plan/seats/receipt correctly, but no superadmin ever heard about it -
+    the only way to notice was to happen to check the Platform Admin
+    dashboard. Mocks the webhook signature verification (which needs a
+    real Stripe secret to test end-to-end) to simulate what a genuine
+    checkout.session.completed event looks like."""
+    from unittest.mock import patch
+
+    agency = make_agency("Webhook Notify Agency")
+    admin = make_user("admin@webhooknotifytest.dev")
+    make_agency_membership(admin, agency, role="agency_admin")
+    operator = make_user("operator@webhooknotifytest.dev")
+    d = db()
+    d.query(models.User).filter(models.User.id == operator).update({"is_superadmin": True})
+    d.commit()
+    d.close()
+
+    fake_event = {
+        "type": "checkout.session.completed",
+        "data": {"object": {
+            "client_reference_id": agency, "metadata": {"plan": "pro"},
+            "customer": "cus_fake", "subscription": "sub_fake", "amount_total": 4900,
+        }},
+    }
+
+    with patch("app.routers.billing.construct_webhook_event", return_value=fake_event), \
+         patch("app.routers.billing.send_payment_notification_to_superadmins") as mock_notify:
+        r = client.post("/billing/webhook", headers={"stripe-signature": "fake"}, content=b"{}")
+        assert r.status_code == 200
+
+    assert mock_notify.called
+    call_kwargs = mock_notify.call_args.kwargs
+    assert "operator@webhooknotifytest.dev" in call_kwargs["to_emails"]
+    assert call_kwargs["agency_name"] == "Webhook Notify Agency"
+    assert call_kwargs["plan"] == "pro"
+
+    d = db()
+    updated_agency = d.query(models.Agency).get(agency)
+    assert updated_agency.plan == "pro"
+    d.close()
+
+
 def test_manual_plan_override_creates_a_printable_receipt():
     agency = make_agency("Receipt Test Agency")
     admin = make_user("admin@receipttest.dev")

@@ -226,3 +226,35 @@ def send_verification_email(*, to_email: str, token: str) -> bool:
         "One quick step to finish setting up your account.",
         "Verify email", link,
     )
+
+
+def send_payment_notification_to_superadmins(*, to_emails: list[str], agency_name: str, plan: str,
+                                              amount_cents: int, receipt_number: str) -> bool:
+    """
+    The webhook that processes a real Stripe payment was updating the
+    agency's plan/seats/receipt correctly, but nobody running the
+    platform ever heard about it - a real payment could come in and the
+    only way to notice was to happen to check the Platform Admin
+    dashboard. This closes that gap with a real email to every
+    superadmin, sent the moment a payment is actually processed.
+    """
+    if not is_email_configured():
+        print(f"[email:not-configured] Would notify superadmins of payment from {agency_name}")
+        return False
+    amount_display = f"${amount_cents / 100:,.2f}" if amount_cents else "$0.00"
+    heading = f"{agency_name} just upgraded to {plan.title()}"
+    body = (
+        f"A real payment of {amount_display} was just processed for <strong>{agency_name}</strong>, "
+        f"upgrading them to the <strong>{plan.title()}</strong> plan. Receipt <strong>{receipt_number}</strong> "
+        f"has been generated and is visible on their billing page."
+    )
+    ok = True
+    for to_email in to_emails:
+        result = _send_simple(
+            to_email, subject=f"Payment received: {agency_name} upgraded to {plan.title()}",
+            heading=heading, body_html=body,
+            cta_label="View in Platform Admin", cta_link=f"{APP_BASE_URL}/platform",
+        )
+        ok = ok and result
+    return ok
+

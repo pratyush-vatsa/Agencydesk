@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { Plus, Users, UserMinus, MessageSquare, MessagesSquare, Repeat, GitBranch, Trash2, ChevronDown, ChevronRight } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
@@ -16,6 +16,7 @@ const PRIORITY_ORDER = { urgent: 0, high: 1, medium: 2, low: 3 };
 export default function ProjectBoard() {
   const { projectId } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { session } = useAuth();
   const [project, setProject] = useState(null);
   const [tasks, setTasks] = useState([]);
@@ -28,6 +29,11 @@ export default function ProjectBoard() {
   const [showTeam, setShowTeam] = useState(false);
   const [form, setForm] = useState({ title: "", visibility: "internal", priority: "medium", start_date: "", due_date: "", assignee_user_id: "" });
   const [activeTaskId, setActiveTaskId] = useState(null);
+
+  useEffect(() => {
+    const fromNotification = searchParams.get("task");
+    if (fromNotification) setActiveTaskId(fromNotification);
+  }, [searchParams]);
   const [showMessageClient, setShowMessageClient] = useState(false);
   const [showAutomations, setShowAutomations] = useState(false);
   const [myRecurringTaskOnThisProject, setMyRecurringTaskOnThisProject] = useState(null);
@@ -160,7 +166,7 @@ export default function ProjectBoard() {
     )) return;
     try {
       await api.deleteProject(session.access_token, projectId);
-      navigate("/projects");
+      navigate("/");
     } catch (err) { setError(err.message); }
   }
 

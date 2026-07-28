@@ -171,7 +171,7 @@ export default function Templates() {
         {templates?.map((t, i) => (
           <div key={t.id} className={`card template-card tint-${i % 3}`}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div style={{ cursor: "pointer", flex: 1 }} onClick={() => navigate(`/projects?template=${t.id}`)}>
+              <div style={{ cursor: "pointer", flex: 1 }} onClick={() => navigate(`/?template=${t.id}`)}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <span style={{ fontWeight: 700, fontSize: 14.5 }}>{t.name}</span>
                   <ArrowUpRight size={15} className="template-card-arrow" />
