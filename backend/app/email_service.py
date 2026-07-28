@@ -9,6 +9,14 @@ inbox. Configure via environment variables (see backend/.env.example):
     SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, FROM_EMAIL, FROM_NAME
     APP_BASE_URL   (the frontend origin used to build the accept-invite link)
 
+Optionally, different email types can send from different addresses
+under the same verified domain (no extra DNS/provider setup needed - just
+a different local part of a domain you've already verified):
+
+    FROM_EMAIL_INVITES  (invites - defaults to FROM_EMAIL if unset)
+    FROM_EMAIL_SUPPORT  (password resets - defaults to FROM_EMAIL if unset)
+    FROM_EMAIL_NOREPLY  (verification, system alerts - defaults to FROM_EMAIL if unset)
+
 If SMTP_HOST isn't set, we don't fail the request - invites still work,
 the link just isn't emailed (this is what "unconfigured" looks like out of
 the box, e.g. right after cloning the repo before you've set up SMTP). The
@@ -27,6 +35,16 @@ SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD")
 FROM_EMAIL = os.environ.get("FROM_EMAIL", SMTP_USER or "no-reply@agencydesk.local")
 FROM_NAME = os.environ.get("FROM_NAME", "AgencyDesk")
 APP_BASE_URL = os.environ.get("APP_BASE_URL", "http://localhost:5173")
+
+# Different kinds of email can send from different addresses under the
+# same verified domain - no extra DNS/provider setup needed, since it's
+# still the same domain the provider already verified, just a different
+# local part. Each one falls back to the single FROM_EMAIL if you haven't
+# set the more specific ones, so existing simple configs keep working
+# unchanged.
+FROM_EMAIL_INVITES = os.environ.get("FROM_EMAIL_INVITES", FROM_EMAIL)
+FROM_EMAIL_SUPPORT = os.environ.get("FROM_EMAIL_SUPPORT", FROM_EMAIL)
+FROM_EMAIL_NOREPLY = os.environ.get("FROM_EMAIL_NOREPLY", FROM_EMAIL)
 
 
 def is_email_configured() -> bool:
@@ -126,7 +144,7 @@ def send_invite_email(*, to_email: str, agency_name: str, role: str, token: str)
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
-    msg["From"] = f"{FROM_NAME} <{FROM_EMAIL}>"
+    msg["From"] = f"{FROM_NAME} <{FROM_EMAIL_INVITES}>"
     msg["To"] = to_email
     msg.attach(MIMEText(text_body, "plain"))
     msg.attach(MIMEText(html_body, "html"))
@@ -135,7 +153,7 @@ def send_invite_email(*, to_email: str, agency_name: str, role: str, token: str)
         with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
             server.starttls()
             server.login(SMTP_USER, SMTP_PASSWORD)
-            server.sendmail(FROM_EMAIL, [to_email], msg.as_string())
+            server.sendmail(FROM_EMAIL_INVITES, [to_email], msg.as_string())
         return True
     except Exception as e:
         # Don't let a flaky mail server break invite creation - the invite
@@ -144,10 +162,14 @@ def send_invite_email(*, to_email: str, agency_name: str, role: str, token: str)
         return False
 
 
-def _send_simple(to_email: str, subject: str, heading: str, body_html: str, cta_label: str, cta_link: str) -> bool:
+def _send_simple(to_email: str, subject: str, heading: str, body_html: str, cta_label: str, cta_link: str,
+                  from_email: str = None) -> bool:
     """Shared template for the smaller transactional emails (password
     reset, email verification) - same header/CTA-button visual language as
-    the invite email, just a shorter body."""
+    the invite email, just a shorter body. Each caller passes its own
+    appropriate from_email (support@, noreply@, etc.) - defaults to
+    FROM_EMAIL_NOREPLY if a caller doesn't specify."""
+    from_email = from_email or FROM_EMAIL_NOREPLY
     if not is_email_configured():
         print(f"[email:not-configured] Would send '{subject}' to {to_email} -> {cta_link}")
         return False
@@ -194,7 +216,7 @@ def _send_simple(to_email: str, subject: str, heading: str, body_html: str, cta_
 """
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
-    msg["From"] = f"{FROM_NAME} <{FROM_EMAIL}>"
+    msg["From"] = f"{FROM_NAME} <{from_email}>"
     msg["To"] = to_email
     msg.attach(MIMEText(text_body, "plain"))
     msg.attach(MIMEText(html_body, "html"))
@@ -202,7 +224,7 @@ def _send_simple(to_email: str, subject: str, heading: str, body_html: str, cta_
         with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
             server.starttls()
             server.login(SMTP_USER, SMTP_PASSWORD)
-            server.sendmail(FROM_EMAIL, [to_email], msg.as_string())
+            server.sendmail(from_email, [to_email], msg.as_string())
         return True
     except Exception as e:
         print(f"[email:error] Failed to send '{subject}' to {to_email}: {e}")
@@ -215,7 +237,7 @@ def send_password_reset_email(*, to_email: str, token: str) -> bool:
         to_email, "Reset your AgencyDesk password", "Reset your password",
         "We received a request to reset the password on your AgencyDesk account. "
         "This link expires in 1 hour.",
-        "Reset password", link,
+        "Reset password", link, from_email=FROM_EMAIL_SUPPORT,
     )
 
 
@@ -224,7 +246,7 @@ def send_verification_email(*, to_email: str, token: str) -> bool:
     return _send_simple(
         to_email, "Verify your AgencyDesk email", "Verify your email address",
         "One quick step to finish setting up your account.",
-        "Verify email", link,
+        "Verify email", link, from_email=FROM_EMAIL_NOREPLY,
     )
 
 
@@ -254,6 +276,7 @@ def send_payment_notification_to_superadmins(*, to_emails: list[str], agency_nam
             to_email, subject=f"Payment received: {agency_name} upgraded to {plan.title()}",
             heading=heading, body_html=body,
             cta_label="View in Platform Admin", cta_link=f"{APP_BASE_URL}/platform",
+            from_email=FROM_EMAIL_NOREPLY,
         )
         ok = ok and result
     return ok
