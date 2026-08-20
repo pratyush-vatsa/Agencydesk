@@ -3,7 +3,7 @@ import { AuthProvider, useAuth } from "./AuthContext";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import ForgotPassword from "./pages/ForgotPassword";
-import ResetPassword from "./pages/ResetPassword";
+import VerifyEmail from "./pages/VerifyEmail";
 import AcceptInvite from "./pages/AcceptInvite";
 import ProjectsList from "./pages/ProjectsList";
 import ProjectBoard from "./pages/ProjectBoard";
@@ -33,7 +33,7 @@ function AppRoutes() {
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
-      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
       <Route path="/accept-invite" element={<AcceptInvite />} />
       <Route path="/" element={<RequireSession><ProjectsList /></RequireSession>} />
       <Route path="/projects/:projectId" element={<RequireSession><ProjectBoard /></RequireSession>} />
