@@ -32,13 +32,13 @@ export default function Shell({ children, accent = "teal" }) {
       <aside className="sidebar">
         <div className="sidebar-top-row">
           <div className="wordmark">
-            {logoUrl ? (
+            {!session?.is_superadmin && logoUrl ? (
               <img src={`${import.meta.env.VITE_API_URL || "http://localhost:8000"}${logoUrl}`}
                    alt={brandName} style={{ height: 22, borderRadius: 4 }} />
             ) : (
               <Logo size={22} />
             )}
-            {" "}{brandName}
+            {" "}{session?.is_superadmin ? "AgencyDesk" : brandName}
           </div>
           <NotificationBell />
         </div>
@@ -92,14 +92,16 @@ export default function Shell({ children, accent = "teal" }) {
         </nav>
         <div className="ctx-card">
           <div className="user-row">
-            <div className="avatar">{initial}</div>
+                        <div className="avatar">{initial}</div>
             <div>
               <div className="user-name">{session?.name || "Signed in"}</div>
-              <div className="muted" style={{ fontSize: 11.5 }}>{session?.agency_name}</div>
+              <div className="muted" style={{ fontSize: 11.5 }}>
+                {session?.is_superadmin ? "Platform operator" : session?.agency_name}
+              </div>
             </div>
           </div>
           {session?.client_name && <div className="muted">as {session.client_name}</div>}
-          <span className="role-badge">{session?.role.replace("_", " ")}</span>
+          <span className="role-badge">{session?.is_superadmin ? "platform admin" : session?.role.replace("_", " ")}</span>
           <button className="switch" onClick={handleLogout}><LogOut size={13} /> Sign out</button>
         </div>
       </aside>

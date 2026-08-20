@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Building2, Ban, CheckCircle2, LogOut, Save, Trash2 } from "lucide-react";
+import { Building2, Ban, CheckCircle2, LogOut, Save, Trash2, Shield, UserMinus } from "lucide-react";
 import { useAuth } from "../AuthContext";
 import { api } from "../api";
 import Logo from "../components/Logo";
@@ -9,6 +9,8 @@ export default function PlatformAdmin() {
   const { platformToken, logout } = useAuth();
   const [agencies, setAgencies] = useState(null);
   const [stats, setStats] = useState(null);
+  const [superadmins, setSuperadmins] = useState(null);
+  const [revoking, setRevoking] = useState(null);
   const [error, setError] = useState("");
   const [suspendingId, setSuspendingId] = useState(null);
   const [reason, setReason] = useState("");
@@ -18,12 +20,33 @@ export default function PlatformAdmin() {
   const [editingPlan, setEditingPlan] = useState(false);
   const navigate = useNavigate();
 
-  async function load(silent = false) {
+    async function load(silent = false) {
     try {
       setAgencies(await api.listPlatformAgencies(platformToken));
       setStats(await api.getPlatformStats(platformToken));
+      setSuperadmins(await api.listSuperadmins(platformToken));
     } catch (err) {
       if (!silent) setError(err.message);
+    }
+  }
+
+  async function revokeSuperadmin(userId, isSelf) {
+    const warning = isSelf
+      ? "Revoke your own superadmin access? You'll immediately drop back to being a normal agency member, with zero platform-admin access - you'd need another superadmin to grant it back."
+      : "Revoke this person's superadmin access? They'll immediately drop back to being a normal agency member, with zero platform-admin access.";
+    if (!window.confirm(warning)) return;
+    setRevoking(userId);
+    try {
+      await api.revokeSuperadmin(platformToken, userId);
+      if (isSelf) {
+        handleLogout();
+        return;
+      }
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRevoking(null);
     }
   }
 
@@ -134,6 +157,34 @@ export default function PlatformAdmin() {
             <div className="stat"><div className="num">{stats.total_tasks}</div><div className="label">Tasks</div></div>
           </div>
         )}
+
+                <div className="section-title" style={{ marginTop: 0 }}><Shield size={13} style={{ verticalAlign: -2 }} /> Superadmins</div>
+        <p className="muted" style={{ marginBottom: 12, fontSize: 12.5 }}>
+          Anyone with superadmin access can see and manage every agency on the platform. If someone wants to step
+          away from that and just run their own agency instead, revoking here drops them straight back to an
+          ordinary agency member - with zero platform access left. You can't revoke the last remaining superadmin;
+          grant someone else access first via the make_superadmin script.
+        </p>
+        <div style={{ display: "grid", gap: 8, marginBottom: 24 }}>
+          {superadmins === null && <p className="muted"><span className="spinner"></span>Loading...</p>}
+          {superadmins?.map((s) => (
+            <div key={s.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px" }}>
+              <div>
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>{s.name}</span>
+                {s.is_you && <span className="pill" style={{ marginLeft: 8 }}>You</span>}
+                <div className="muted" style={{ fontSize: 12 }}>{s.email}</div>
+              </div>
+              <button
+                className="btn secondary"
+                disabled={revoking === s.id || superadmins.length <= 1}
+                onClick={() => revokeSuperadmin(s.id, s.is_you)}
+                title={superadmins.length <= 1 ? "Can't revoke the last remaining superadmin" : ""}
+              >
+                <UserMinus size={13} /> {revoking === s.id ? "Revoking..." : s.is_you ? "Step down" : "Revoke access"}
+              </button>
+            </div>
+          ))}
+        </div>
 
         <div className="section-title" style={{ marginTop: 0 }}><Building2 size={13} style={{ verticalAlign: -2 }} /> Agencies</div>
         {agencies === null && <p className="muted"><span className="spinner"></span>Loading...</p>}

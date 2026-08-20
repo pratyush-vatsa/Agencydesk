@@ -217,3 +217,36 @@ def platform_stats(platform_user_id: str = Depends(get_platform_user_id), db: Se
             for plan in ("free", "pro", "enterprise")
         },
     }
+
+
+
+@router.get("/superadmins")
+def list_superadmins(platform_user_id: str = Depends(get_platform_user_id), db: Session = Depends(get_db)):
+    """
+    Superadmin's sole purpose is seeing and managing OTHER agencies -
+    not running one of their own. If someone wants to step away from
+    that and go back to being a normal customer, this is how: any
+    current superadmin can revoke any superadmin's privileges (their
+    own included), demoting them straight back to whatever ordinary
+    agency membership they already had, with zero residual platform
+    access afterward.
+    """
+    admins = db.query(models.User).filter(models.User.is_superadmin.is_(True)).order_by(models.User.created_at).all()
+    return [{"id": u.id, "name": u.name, "email": u.email, "is_you": u.id == platform_user_id} for u in admins]
+
+
+@router.post("/superadmins/{user_id}/revoke")
+def revoke_superadmin(user_id: str, platform_user_id: str = Depends(get_platform_user_id), db: Session = Depends(get_db)):
+    total = db.query(func.count(models.User.id)).filter(models.User.is_superadmin.is_(True)).scalar()
+    if total <= 1:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "You're the only superadmin left - revoking would leave the platform with no operator at all. "
+            "Grant someone else superadmin first (via the make_superadmin script) before stepping away.",
+        )
+    target = db.query(models.User).get(user_id)
+    if not target or not target.is_superadmin:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That user isn't a superadmin")
+    target.is_superadmin = False
+    db.commit()
+    return {"status": "revoked", "user_id": target.id, "revoked_self": target.id == platform_user_id}

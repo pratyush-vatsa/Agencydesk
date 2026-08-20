@@ -168,7 +168,10 @@ export const api = {
     request(`/platform/agencies/${agencyId}/unsuspend`, { method: "POST", token: platformToken }),
   deleteAgencyPermanently: (platformToken, agencyId) =>
     request(`/platform/agencies/${agencyId}`, { method: "DELETE", token: platformToken }),
-  getPlatformStats: (platformToken) => request("/platform/stats", { token: platformToken }),
+    getPlatformStats: (platformToken) => request("/platform/stats", { token: platformToken }),
+  listSuperadmins: (platformToken) => request("/platform/superadmins", { token: platformToken }),
+  revokeSuperadmin: (platformToken, userId) =>
+    request(`/platform/superadmins/${userId}/revoke`, { method: "POST", token: platformToken }),
 
   // ---- subtasks & dependencies ----
   listSubtasks: (token, taskId) => request(`/tasks/${taskId}/subtasks`, { token }),
