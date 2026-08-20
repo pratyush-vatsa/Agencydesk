@@ -6,7 +6,7 @@ import { api } from "../api";
 import Logo from "../components/Logo";
 
 export default function PlatformAdmin() {
-  const { platformToken, logout } = useAuth();
+  const { platformToken, session, logout } = useAuth();
   const [agencies, setAgencies] = useState(null);
   const [stats, setStats] = useState(null);
   const [superadmins, setSuperadmins] = useState(null);
@@ -20,7 +20,7 @@ export default function PlatformAdmin() {
   const [editingPlan, setEditingPlan] = useState(false);
   const navigate = useNavigate();
 
-    async function load(silent = false) {
+  async function load(silent = false) {
     try {
       setAgencies(await api.listPlatformAgencies(platformToken));
       setStats(await api.getPlatformStats(platformToken));
@@ -39,6 +39,10 @@ export default function PlatformAdmin() {
     try {
       await api.revokeSuperadmin(platformToken, userId);
       if (isSelf) {
+        // No superadmin access left on this session at all - nothing
+        // platform-related to show anymore, so send them out cleanly
+        // rather than leave them staring at a dashboard they can no
+        // longer actually use.
         handleLogout();
         return;
       }
@@ -132,18 +136,34 @@ export default function PlatformAdmin() {
 
   if (!platformToken) return null;
 
-  return (
-    <div style={{ minHeight: "100vh", background: "var(--paper)" }}>
-      <div style={{ background: "var(--bg-elevated)", borderBottom: "1px solid var(--line)", padding: "18px 40px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#fff" }}>
-          <Logo size={22} />
-          <span style={{ fontFamily: "var(--font-display)", fontWeight: 700 }}>AgencyDesk</span>
-          <span className="pill" style={{ background: "rgba(255,255,255,0.15)", color: "#fff" }}>Platform Admin</span>
-        </div>
-        <button className="btn secondary" onClick={handleLogout}><LogOut size={13} /> Sign out</button>
-      </div>
+  const initial = session?.name ? session.name.trim()[0].toUpperCase() : "P";
 
-      <div className="main page-plum" style={{ maxWidth: 1100, margin: "0 auto" }}>
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="sidebar-top-row">
+          <div className="wordmark">
+            <Logo size={22} /> AgencyDesk
+          </div>
+        </div>
+        <nav>
+          <div className="navlink active">
+            <Shield size={16} /> Platform Admin
+          </div>
+        </nav>
+        <div className="ctx-card">
+          <div className="user-row">
+            <div className="avatar">{initial}</div>
+            <div>
+              <div className="user-name">{session?.name || "Signed in"}</div>
+              <div className="muted" style={{ fontSize: 11.5 }}>Platform operator</div>
+            </div>
+          </div>
+          <span className="role-badge">platform admin</span>
+          <button className="switch" onClick={handleLogout}><LogOut size={13} /> Sign out</button>
+        </div>
+      </aside>
+      <main className="main page-plum">
         <h1 style={{ marginBottom: 24 }}>Platform overview</h1>
         {error && <div className="error-banner">{error}</div>}
 
@@ -158,12 +178,12 @@ export default function PlatformAdmin() {
           </div>
         )}
 
-                <div className="section-title" style={{ marginTop: 0 }}><Shield size={13} style={{ verticalAlign: -2 }} /> Superadmins</div>
+        <div className="section-title" style={{ marginTop: 0 }}><Shield size={13} style={{ verticalAlign: -2 }} /> Superadmins</div>
         <p className="muted" style={{ marginBottom: 12, fontSize: 12.5 }}>
           Anyone with superadmin access can see and manage every agency on the platform. If someone wants to step
           away from that and just run their own agency instead, revoking here drops them straight back to an
           ordinary agency member - with zero platform access left. You can't revoke the last remaining superadmin;
-          grant someone else access first via the make_superadmin script.
+          make sure someone else has access first.
         </p>
         <div style={{ display: "grid", gap: 8, marginBottom: 24 }}>
           {superadmins === null && <p className="muted"><span className="spinner"></span>Loading...</p>}
@@ -197,6 +217,9 @@ export default function PlatformAdmin() {
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <span style={{ fontWeight: 600, textDecoration: "underline" }}>{a.name}</span>
                     <span className="pill">{a.plan}</span>
+                    {a.is_your_agency && (
+                      <span className="pill" style={{ background: "var(--danger)", color: "#fff", fontWeight: 800 }}>Your agency</span>
+                    )}
                     {a.suspended && <span className="vis-tag internal">Suspended{a.suspended_reason ? `: ${a.suspended_reason}` : ""}</span>}
                   </div>
                   <p className="muted" style={{ marginTop: 6, fontSize: 12.5 }}>
@@ -216,7 +239,12 @@ export default function PlatformAdmin() {
                 ) : (
                   <button className="btn secondary" onClick={() => setSuspendingId(a.id)}><Ban size={13} /> Suspend</button>
                 )}
-                <button className="btn danger" onClick={() => deletePermanently(a.id, a.name)}>
+                <button
+                  className="btn danger"
+                  disabled={a.is_your_agency}
+                  title={a.is_your_agency ? "Can't delete your own agency from here - step down from superadmin first, then close it from its own settings" : ""}
+                  onClick={() => deletePermanently(a.id, a.name)}
+                >
                   <Trash2 size={13} /> Delete permanently
                 </button>
               </div>
@@ -317,8 +345,7 @@ export default function PlatformAdmin() {
             </div>
           ))}
         </div>
-      </div>
+      </main>
     </div>
   );
 }
-

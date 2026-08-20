@@ -31,6 +31,10 @@ def create_platform_session(user_id: str = Depends(get_login_user_id), db: Sessi
 @router.get("/agencies")
 def list_agencies(platform_user_id: str = Depends(get_platform_user_id), db: Session = Depends(get_db)):
     agencies = db.query(models.Agency).order_by(models.Agency.created_at.desc()).all()
+    your_agency_ids = {
+        m.agency_id for m in
+        db.query(models.AgencyMembership).filter(models.AgencyMembership.user_id == platform_user_id).all()
+    }
     result = []
     for a in agencies:
         seat_count = (
@@ -46,6 +50,7 @@ def list_agencies(platform_user_id: str = Depends(get_platform_user_id), db: Ses
             "seats_used": seat_count, "client_count": client_count, "project_count": project_count,
             "subscription_status": a.subscription_status, "suspended": a.suspended,
             "suspended_reason": a.suspended_reason, "created_at": a.created_at.isoformat(),
+            "is_your_agency": a.id in your_agency_ids,
         })
     return result
 
@@ -66,6 +71,19 @@ def delete_agency_permanently(agency_id: str, platform_user_id: str = Depends(ge
     agency = db.query(models.Agency).get(agency_id)
     if not agency:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Agency not found")
+
+    is_own_agency = (
+        db.query(models.AgencyMembership)
+        .filter(models.AgencyMembership.agency_id == agency_id, models.AgencyMembership.user_id == platform_user_id)
+        .first()
+        is not None
+    )
+    if is_own_agency:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "You can't delete your own agency from here - it would leave you with no way back into a normal "
+            "account. Step down from superadmin first, then close the agency from its own settings instead.",
+        )
 
     # Deepest/most-dependent tables first, Agency itself last.
     ordered_models = [

@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { useEffect } from "react";
 import { AuthProvider, useAuth } from "./AuthContext";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
@@ -22,8 +23,19 @@ import Templates from "./pages/Templates";
 import Integrations from "./pages/Integrations";
 
 function RequireSession({ children }) {
-  const { session } = useAuth();
+  const { session, platformToken, enterPlatform } = useAuth();
+
+  useEffect(() => {
+    if (session?.is_superadmin && !platformToken) {
+      enterPlatform();
+    }
+  }, [session, platformToken]);
+
   if (!session) return <Navigate to="/login" replace />;
+  if (session.is_superadmin) {
+    if (!platformToken) return null;
+    return <Navigate to="/platform" replace />;
+  }
   return children;
 }
 
