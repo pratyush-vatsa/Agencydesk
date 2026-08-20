@@ -1,3 +1,6 @@
+from datetime import datetime, timezone
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import func
@@ -85,6 +88,16 @@ def delete_agency_permanently(agency_id: str, platform_user_id: str = Depends(ge
             "account. Step down from superadmin first, then close the agency from its own settings instead.",
         )
 
+    affected_user_ids = set()
+    affected_user_ids.update(
+        r[0] for r in db.query(models.AgencyMembership.user_id)
+        .filter(models.AgencyMembership.agency_id == agency_id).all()
+    )
+    affected_user_ids.update(
+        r[0] for r in db.query(models.ClientMembership.user_id)
+        .filter(models.ClientMembership.agency_id == agency_id).all()
+    )
+
     # Deepest/most-dependent tables first, Agency itself last.
     ordered_models = [
         models.TeamMessagePollVote, models.TeamMessagePollOption, models.TeamMessagePoll,
@@ -104,9 +117,35 @@ def delete_agency_permanently(agency_id: str, platform_user_id: str = Depends(ge
     for model in ordered_models:
         db.query(model).filter(model.agency_id == agency_id).delete(synchronize_session=False)
 
-    db.delete(agency)
+        db.delete(agency)
+    db.flush()
+
+    orphaned_count = 0
+    for user_id in affected_user_ids:
+        has_other_agency = db.query(models.AgencyMembership).filter(
+            models.AgencyMembership.user_id == user_id,
+            models.AgencyMembership.status != models.MembershipStatus.removed,
+        ).first()
+        has_other_client = db.query(models.ClientMembership).filter(
+            models.ClientMembership.user_id == user_id,
+            models.ClientMembership.status != models.MembershipStatus.removed,
+        ).first()
+        if has_other_agency or has_other_client:
+            continue
+
+        user = db.query(models.User).get(user_id)
+        if not user or user.deleted_at or user.is_superadmin:
+            continue
+        user.name = "Deleted User"
+        user.email = f"deleted-{uuid.uuid4().hex[:12]}@deleted.agencydesk.local"
+        user.hashed_password = uuid.uuid4().hex
+        user.totp_enabled = False
+        user.totp_secret = None
+        user.deleted_at = datetime.now(timezone.utc)
+        orphaned_count += 1
+
     db.commit()
-    return {"status": "permanently deleted"}
+    return {"status": "permanently deleted", "orphaned_accounts_freed": orphaned_count}
 
 
 @router.post("/agencies/{agency_id}/suspend")
