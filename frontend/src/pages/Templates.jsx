@@ -171,14 +171,17 @@ export default function Templates() {
         {templates?.map((t, i) => (
           <div key={t.id} className={`card template-card tint-${i % 3}`}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div style={{ cursor: "pointer", flex: 1 }} onClick={() => navigate(`/?template=${t.id}`)}>
+                            <div style={{ cursor: "pointer", flex: 1 }} onClick={() => navigate(`/?template=${t.id}`)}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <span style={{ fontWeight: 700, fontSize: 14.5 }}>{t.name}</span>
+                  {t.is_default && <span className="pill">Built-in</span>}
                   <ArrowUpRight size={15} className="template-card-arrow" />
                 </div>
                 <p className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>{t.task_count} tasks{t.description ? ` · ${t.description}` : ""} · click to start a project from this</p>
               </div>
-              <button className="btn secondary" onClick={() => remove(t.id)}><Trash2 size={13} /></button>
+              {!t.is_default && (
+                <button className="btn secondary" onClick={() => remove(t.id)}><Trash2 size={13} /></button>
+              )}
             </div>
             {detailId === t.id && detail && (
               <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--line)" }}>

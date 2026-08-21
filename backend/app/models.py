@@ -782,6 +782,7 @@ class ProjectTemplate(Base):
     name = Column(String, nullable=False)
     description = Column(Text, nullable=True)
     created_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    is_default = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (

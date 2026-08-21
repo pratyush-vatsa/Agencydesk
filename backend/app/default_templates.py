@@ -176,7 +176,7 @@ def seed_default_templates(db, *, agency_id: str, created_by_user_id: str):
             continue
         template = models.ProjectTemplate(
             agency_id=agency_id, name=starter["name"], description=starter["description"],
-            created_by_user_id=created_by_user_id,
+            created_by_user_id=created_by_user_id, is_default=True,
         )
         db.add(template)
         db.flush()

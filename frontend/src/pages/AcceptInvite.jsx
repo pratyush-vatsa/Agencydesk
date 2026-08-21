@@ -116,7 +116,7 @@ export default function AcceptInvite() {
               </p>
               <div className="responsive-grid-2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div className="field">
-                  <label>{isClientInvite ? "Your role at your company (optional)" : "Job title (optional)"}</label>
+                  <label>{isClientInvite ? "Your role (optional)" : "Job title (optional)"}</label>
                   <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)}
                          placeholder={isClientInvite ? "e.g. Marketing Director" : "e.g. Designer"} />
                 </div>

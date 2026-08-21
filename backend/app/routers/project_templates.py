@@ -45,7 +45,10 @@ def list_templates(session: SessionContext = Depends(require_agency_staff), db: 
             db.query(models.ProjectTemplateTask)
             .filter(models.ProjectTemplateTask.template_id == t.id).count()
         )
-        result.append({"id": t.id, "name": t.name, "description": t.description, "task_count": task_count})
+        result.append({
+            "id": t.id, "name": t.name, "description": t.description,
+            "task_count": task_count, "is_default": t.is_default,
+        })
     return result
 
 
@@ -127,6 +130,12 @@ def delete_template(template_id: str, session: SessionContext = Depends(require_
     )
     if not template:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Template not found")
+    if template.is_default:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "This is one of the built-in starter templates and can't be deleted - "
+            "create your own template if you want something different.",
+        )
     task_ids = [
         r[0] for r in db.query(models.ProjectTemplateTask.id)
         .filter(models.ProjectTemplateTask.template_id == template_id).all()
