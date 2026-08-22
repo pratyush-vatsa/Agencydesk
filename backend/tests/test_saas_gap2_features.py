@@ -8,13 +8,13 @@ from app import models
 
 def test_signup_derives_email_domain_from_founder_email():
     r = client.post("/signup", json={
-        "agency_name": "Axxela", "name": "Founder", "email": "founder@axxela.in",
+        "agency_name": "Example", "name": "Founder", "email": "founder@example.org",
         "password": "password123", "accepted_tos": True,
     })
     agency_id = r.json()["agency_id"]
     d = db()
     agency = d.query(models.Agency).get(agency_id)
-    assert agency.email_domain == "axxela.in"
+    assert agency.email_domain == "example.org"
     d.close()
 
 

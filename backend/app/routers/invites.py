@@ -35,7 +35,7 @@ def create_or_resend_invite(
 
     # Emails are case-insensitive everywhere else in the system (login,
     # existing-user lookups) - normalizing here too means an invite to
-    # "Rohan@Axxela.in" and a login as "rohan@axxela.in" are recognized as
+    # "Rohan@example.org" and a login as "rohan@example.org" are recognized as
     # the same address, and the domain-match check below isn't fooled by
     # case differences either.
     body.email = body.email.lower()

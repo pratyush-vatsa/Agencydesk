@@ -145,7 +145,7 @@ class Agency(Base):
     logo_url = Column(String, nullable=True)
 
     # Domain matching for staff invites: derived from the founding admin's
-    # own email at signup (admin@axxela.in -> "axxela.in"). Invites to new
+    # own email at signup (admin@example.org -> "example.org"). Invites to new
     # STAFF (not clients - clients are external by definition) are
     # required to match this domain, so an agency's roster stays people
     # who are actually part of that organization.

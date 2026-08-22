@@ -1,5 +1,7 @@
 # AgencyDesk
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-0E7C5A.svg)](./LICENSE)
+
 A multi-tenant client & project management platform for agency-client work.
 One deployment, many agencies; each agency manages its own clients, projects,
 and invites clients into a portal scoped to only their own work.
@@ -15,6 +17,54 @@ Vite** (frontend).
 
 See [`DESIGN.md`](./DESIGN.md) for the write-up on tenant isolation, the
 identity model, and the edge cases this was built around.
+
+## Table of contents
+
+- [Live demo](#live-demo)
+- [Architecture](#architecture)
+- [Setup](#setup-should-take-under-10-minutes)
+- [Troubleshooting](#troubleshooting)
+- [Manually verifying the two hardest-to-see edge cases](#manually-verifying-the-two-hardest-to-see-edge-cases)
+- [Testing the invite flow](#testing-the-invite-flow)
+- [Turning this into a sellable SaaS](#turning-this-into-a-sellable-saas)
+- [Richer workflow features](#richer-workflow-features)
+- [Integrations](#integrations)
+- [Team collaboration & agency identity](#team-collaboration--agency-identity)
+- [Notes on a few implementation details](#notes-on-a-few-implementation-details)
+- [What's implemented vs. out of scope](#whats-implemented-vs-out-of-scope)
+- [Repo layout](#repo-layout)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Live demo
+
+**[theagencydesk.com](https://www.theagencydesk.com/)**
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A["User signs in<br/>(any of 4 roles)"] --> B{"Which role?"}
+    B -->|Superadmin| C1["Platform overview:<br/>every agency, suspend/delete,<br/>plan overrides"]
+    B -->|Agency Admin| C2["Full agency control:<br/>team, billing, clients, integrations"]
+    B -->|Agency Member| C3["Assigned projects, tasks,<br/>chat, time tracking"]
+    B -->|Client| C4["Only explicitly shared<br/>projects/tasks, client portal"]
+    C1 --> D["React + Vite frontend<br/>(role-aware routing)"]
+    C2 --> D
+    C3 --> D
+    C4 --> D
+    D --> E["FastAPI backend"]
+    E --> F{"Role + agency<br/>membership check"}
+    F -->|Authorized| G["Query executed,<br/>scoped to agency_id"]
+    F -->|Not authorized| H["403 rejected<br/>(server-side, not just hidden UI)"]
+    G --> I["PostgreSQL<br/>(Alembic-migrated)"]
+    G --> J["External integrations:<br/>Stripe, Google Calendar,<br/>Slack, Resend, Cloudflare"]
+    I --> K["Response sent back<br/>to frontend"]
+    J --> K
+    K --> A
+    E --- L["Background jobs:<br/>recurring task generation,<br/>deadline reminders,<br/>Stripe webhook events"]
+    M["179 automated tests"] --- E
+```
 
 ## Setup (should take under 10 minutes)
 
@@ -269,21 +319,40 @@ These need no setup at all beyond what you already did above:
 
 ### Platform admin (the "you, the SaaS operator" view)
 
-Sign in as `operator@agencydesk.dev` (password from your `seed.py` output) - since it has no
-agency of its own, you land straight in the platform dashboard: every
-agency's plan/seats/clients/projects, suspend/unsuspend (a suspended
-agency's users immediately lose the ability to select that context),
-per-agency detail (staff/clients/projects), and a manual plan/seat-limit
-override for support gestures or before Stripe is configured.
+Locally, sign in as `operator@agencydesk.dev` (password from your
+`seed.py` output) - since it has no agency of its own, you land straight
+in the platform dashboard: every agency's plan/seats/clients/projects,
+suspend/unsuspend (a suspended agency's users immediately lose the
+ability to select that context), per-agency detail (staff/clients/
+projects), and a manual plan/seat-limit override for support gestures or
+before Stripe is configured.
 
 There's deliberately **no API to grant superadmin** - only a script, run
-with direct database access:
+with direct database access. That account only exists locally, though -
+in production there's no seeded operator account at all (correctly,
+since production never runs `seed.py`), so you grant yourself superadmin
+on a real account instead:
+
+**Locally:**
 ```bash
 cd backend
 source venv/bin/activate
 python make_superadmin.py someone@example.com          # grant
 python make_superadmin.py someone@example.com --revoke # revoke
 ```
+
+**In production** (e.g. Northflank, or any host running the container):
+1. Sign up for a real account first, through the actual app, the same
+   way any agency admin would
+2. Open a shell into the running backend container (on Northflank:
+   your service → **Shell** tab; on most other hosts, look for an
+   "exec into container" or "SSH console" option)
+3. Run the exact same script from inside that shell:
+   ```bash
+   python make_superadmin.py your-real-email@example.com
+   ```
+4. Log back into the app with that account - the "Platform Admin" link
+   should now appear in the sidebar
 
 If a user is a superadmin **and** an ordinary `agency_admin` somewhere,
 they'll see a "Platform Admin" link in the sidebar to jump into platform
@@ -503,7 +572,7 @@ gets notified with the static link, which works fine on its own.
 ## Team collaboration & agency identity
 
 - **Domain-matched signup**: the founding admin's own email domain
-  (`admin@axxela.in` → `axxela.in`) becomes the agency's staff domain -
+  (`admin@agency.in` → `agency.in`) becomes the agency's staff domain -
   invites to new staff (not clients, who are external by definition) must
   match it. Agencies from before this feature existed are never
   retroactively restricted.
@@ -628,3 +697,20 @@ frontend/
     components/             # TaskModal, ProjectAutomationsPanel, ClientLogPanel, etc.
 DESIGN.md
 ```
+
+## Contributing
+
+This started as a solo take-home-turned-portfolio project, so there's no
+formal contribution process set up yet. That said:
+
+- Found a real bug? Open an issue with steps to reproduce it.
+- Want to suggest a feature or change? Open an issue first to discuss it
+  before sending a pull request, so effort isn't spent on something that
+  might not fit the project's direction.
+- Pull requests should include tests for any behavior they add or change —
+  see the `backend/tests/` folder for the existing patterns this project
+  follows.
+
+## License
+
+MIT — see [`LICENSE`](./LICENSE) for the full text.

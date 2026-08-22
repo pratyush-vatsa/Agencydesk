@@ -110,9 +110,9 @@ This normally runs automatically as part of your Dockerfile's `CMD`, but confirm
 ## Part 9 — Go live and test
 
 1. Visit `https://theagencydesk.com`
-2. Sign up as **Avionic Studio** using `admin@avionicstudio.com` → check your real inbox (Cloudflare catch-all) for the verification email → click it
-3. Invite `member1@avionicstudio.com` / `member2@avionicstudio.com` → accept from your inbox
-4. Add a client using `pratyushvatsa11@gmail.com` → check that inbox
+2. Sign up as **Avionic Studio** using `admin@youragency.com` → check your real inbox (Cloudflare catch-all) for the verification email → click it
+3. Invite `member1@youragency.com` / `member2@youragency.com` → accept from your inbox
+4. Add a client using `you@gmail.com` → check that inbox
 5. Connect Google Calendar as `admin@avionicstudio.com` → succeeds (test-user allowlisted)
 6. Repeat entirely separately for **Synaptrix**, proving genuine tenant isolation
 
